@@ -249,7 +249,8 @@ class EmployeesTab(QWidget):
         borrar_historial = False
         try:
             registros = self.app_controller.employee_repo.count_attendance_records(employee_id)
-        except Exception:
+        except Exception as e:
+            logger.warning(f"No se pudo contar el historial de {employee_id}: {e}")
             registros = 0
         if registros > 0:
             confirm2 = QMessageBox.warning(
@@ -266,7 +267,8 @@ class EmployeesTab(QWidget):
 
         result = self.app_controller.eliminar_empleado(employee_id, borrar_historial)
         if not result:
-            QMessageBox.critical(self, "Error", "No se pudo eliminar el empleado. Revisa el registro (log) para más detalles.")
+            motivo = getattr(self.app_controller.employee_repo, "last_error", None) or "Error desconocido."
+            QMessageBox.critical(self, "Error", f"No se pudo eliminar a '{employee_name}'.\n\nMotivo: {motivo}")
             return
         self.refresh_employee_table()
 

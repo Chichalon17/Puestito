@@ -26,28 +26,54 @@ class EmployeeRepository:
             (new_id, new_name, new_rol, fingerprint_id, id_original)
         )
         
+    def _tablas_dependientes(self):
+        """Todas las tablas de la BD que apuntan a empleados (incluye tablas de versiones anteriores)."""
+        deps = []
+        tablas = db_manager.fetchall("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")
+        for t in tablas:
+            nombre = t['name']
+            if nombre == 'empleados':
+                continue
+            for fk in db_manager.fetchall(f'PRAGMA foreign_key_list("{nombre}");'):
+                if str(fk.get('table', '')).lower() == 'empleados':
+                    deps.append((nombre, fk['from']))
+        return deps
+
     def count_attendance_records(self, employee_id):
-        row = db_manager.fetchone("SELECT COUNT(*) AS n FROM eventos_asistencia WHERE id_empleado = ?;", (employee_id,))
-        return row['n'] if row else 0
+        """Cuenta todos los registros (asistencias y otros) que dependen del empleado."""
+        total = 0
+        for tabla, col in self._tablas_dependientes():
+            row = db_manager.fetchone(f'SELECT COUNT(*) AS n FROM "{tabla}" WHERE "{col}" = ?;', (employee_id,))
+            total += row['n'] if row else 0
+        return total
 
     def delete_employee(self, employee_id, borrar_historial=False):
-        """Borra al empleado. Si tiene asistencias, solo lo borra si borrar_historial=True
-        (se eliminan sus registros de asistencia en la misma transaccion)."""
+        """Borra al empleado. Si tiene registros dependientes, solo lo borra si borrar_historial=True
+        (se eliminan esos registros en la misma transaccion). Si falla, el motivo queda en self.last_error."""
+        self.last_error = None
         conn = db_manager.get_conn()
         try:
             cursor = conn.cursor()
             if borrar_historial:
-                cursor.execute("DELETE FROM eventos_asistencia WHERE id_empleado = ?;", (employee_id,))
+                for tabla, col in self._tablas_dependientes():
+                    cursor.execute(f'DELETE FROM "{tabla}" WHERE "{col}" = ?;', (employee_id,))
             cursor.execute("DELETE FROM empleados WHERE id_empleado = ?;", (employee_id,))
+            borrados = cursor.rowcount
             conn.commit()
+            if not borrados:
+                self.last_error = f"No existe un empleado con ID '{employee_id}' en la base de datos."
+                logger.warning(self.last_error)
+                return None
             logger.info(f"Empleado {employee_id} eliminado (historial borrado: {borrar_historial}).")
-            return cursor.rowcount
-        except sqlite3.IntegrityError:
+            return borrados
+        except sqlite3.IntegrityError as e:
             conn.rollback()
-            logger.warning(f"No se puede borrar empleado {employee_id}, tiene historial.")
+            self.last_error = f"El empleado tiene registros asociados que impiden borrarlo ({e})."
+            logger.warning(f"No se puede borrar empleado {employee_id}: {e}")
             return None
         except Exception as e:
             conn.rollback()
+            self.last_error = str(e)
             logger.error(f"Error eliminando empleado {employee_id}: {e}")
             return None
 
