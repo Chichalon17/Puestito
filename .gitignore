@@ -1,0 +1,107 @@
+# =======================================================
+# GitIgnore Principal - MiProyectoPOS (El Puestito)
+# =======================================================
+
+# --- PyInstaller y Compilaciones ---
+build/
+dist/
+bin/
+obj/
+*.pyz
+*.pyd
+
+# Preservar archivo de especificación de PyInstaller y DLLs de hardware necesarias
+!*.spec
+!libusb-1.0.dll
+
+# --- Python / Entornos / Caché ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.cover
+nosetests.xml
+coverage.xml
+*.log
+logs/
+pytest_output.log
+pytest_*.log
+ERROR_CRITICO.txt
+
+# Entornos virtuales
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# --- Secretos y Credenciales ---
+firebase_credentials.json
+*.key
+secret.key
+.env
+*.env
+*.pem
+
+# --- Bases de Datos Locales y SQLite Runtime ---
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+Assets/puestito.db
+Assets/puestito.db-shm
+Assets/puestito.db-wal
+
+# --- Documentación, Diagramas y Reportes No-Código ---
+*.mmd
+*.pdf
+Documentacion_Tesis/
+Empaquetar puestito.txt
+
+# --- Carpetas Temporales, Benchmarks y Salidas de Pruebas ---
+tmp/
+output/
+evaluation/iso25010_20260728/
+
+# --- IDEs, Editores y Herramientas ---
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+.VSCodeCounter/
+*.VSCodeCounter
+.agents/
+.codex/
+
+# --- Flutter / Dart / Móvil ---
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+**/build/
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/.last_build_id
+**/linux/flutter/ephemeral/
+**/windows/flutter/ephemeral/
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+*.iml
+*.ipr
+*.iws
+migrate_working_dir/
