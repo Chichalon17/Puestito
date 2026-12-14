@@ -1,7 +1,5 @@
 import sys
 import os
-import firebase_admin
-from firebase_admin import credentials, messaging
 from logger_setup import setup_logger
 
 logger = setup_logger()
@@ -10,12 +8,15 @@ class NotificationService:
     def __init__(self, cred_filename="firebase_credentials.json"):
         self.cred_filename = cred_filename
         self._disabled = False
-        self.inicializar()
+        # No se inicializa al arrancar: Firebase tarda en cargar. Se hace en el primer envio,
+        # que ya corre en un hilo aparte.
 
     def inicializar(self):
         if self._disabled:
             return False
         try:
+            import firebase_admin
+            from firebase_admin import credentials
             if not firebase_admin._apps:
                 # Detectar si estamos en el ejecutable de PyInstaller o en desarrollo puro
                 from path_manager import get_base_dir, get_appdata_dir
@@ -46,10 +47,9 @@ class NotificationService:
     def enviar_notificacion_tema(self, tema, titulo, cuerpo):
         if self._disabled:
             return False
-            
-        if not firebase_admin._apps:
-            if not self.inicializar():
-                return False
+        if not self.inicializar():
+            return False
+        from firebase_admin import messaging
 
         try:
             mensaje = messaging.Message(

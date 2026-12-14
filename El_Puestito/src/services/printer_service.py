@@ -3,8 +3,6 @@ import datetime
 import os
 import sys
 import ctypes
-import usb.backend.libusb1
-from escpos.printer import Usb, Network, Dummy
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +33,7 @@ def _load_local_libusb():
             if os.name == 'nt' and sys.version_info >= (3, 8):
                 os.add_dll_directory(dll_dir)
             ctypes.CDLL(dll_path)
+            import usb.backend.libusb1
             return usb.backend.libusb1.get_backend(find_library=lambda x: dll_path)
         except Exception as e:
             logger.error(f"Error cargando libusb: {e}")
@@ -44,7 +43,16 @@ class PrinterService:
     def __init__(self, config_manager):
         self.config_manager = config_manager
         self.printer = None
-        self.custom_backend = _load_local_libusb()
+        self._backend = None
+        self._backend_cargado = False
+
+    @property
+    def custom_backend(self):
+        # libusb se carga la primera vez que se usa la impresora, no al abrir el programa
+        if not self._backend_cargado:
+            self._backend = _load_local_libusb()
+            self._backend_cargado = True
+        return self._backend
 
     def invalidate_cache(self):
         logger.info("Invalidando conexion activa con la impresora por cambio de configuracion")
@@ -55,6 +63,7 @@ class PrinterService:
         interface_type = config.get("printer_interface", "USB")
         
         try:
+            from escpos.printer import Usb, Network, Dummy  # carga diferida (acelera el arranque)
             if interface_type == "USB":
                 vendor_id = int(config.get("usb_vendor_id", "0x04b8"), 16)
                 product_id = int(config.get("usb_product_id", "0x0202"), 16)

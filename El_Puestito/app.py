@@ -6,10 +6,19 @@ import subprocess
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 
+def _marca_firewall():
+    base = os.path.join(os.getenv('APPDATA') or os.path.expanduser('~'), 'ElPuestito')
+    return os.path.join(base, 'firewall_ok')
+
+def _netsh(args):
+    # Sin consola visible y sin pasar por cmd.exe (mas rapido)
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    return subprocess.run(['netsh', 'advfirewall', 'firewall'] + args,
+                          capture_output=True, text=True, creationflags=flags)
+
 def check_firewall_rule():
-    comando = 'netsh advfirewall firewall show rule name="El Puestito Server"'
-    resultado = subprocess.run(comando, shell=True, capture_output=True, text=True)
-    return "El Puestito Server" in resultado.stdout
+    resultado = _netsh(['show', 'rule', 'name=El Puestito Server'])
+    return "El Puestito Server" in (resultado.stdout or "")
 
 def is_admin():
     try:
@@ -18,18 +27,30 @@ def is_admin():
         return False
 
 def setup_firewall():
-    if check_firewall_rule():
+    # La regla del puerto 5000 solo hay que comprobarla una vez (el instalador ya la crea).
+    # Antes se ejecutaba netsh en CADA arranque, lo que hacia lento abrir el programa.
+    marca = _marca_firewall()
+    if os.path.exists(marca):
         return
 
-    if is_admin():
-        comando = 'netsh advfirewall firewall add rule name="El Puestito Server" dir=in action=allow protocol=TCP localport=5000 profile=private'
-        subprocess.run(comando, shell=True, capture_output=True)
-    else:
-        # En el .exe, sys.argv[0] es el propio ejecutable: no hay que pasarlo como argumento.
-        args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
-        params = " ".join(f'"{a}"' for a in args)
-        ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, None, 1)
-        sys.exit()
+    if not check_firewall_rule():
+        if is_admin():
+            _netsh(['add', 'rule', 'name=El Puestito Server', 'dir=in', 'action=allow',
+                    'protocol=TCP', 'localport=5000', 'profile=private'])
+        else:
+            # En el .exe, sys.argv[0] es el propio ejecutable: no hay que pasarlo como argumento.
+            args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
+            params = " ".join(f'"{a}"' for a in args)
+            ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, None, 1)
+            sys.exit()
+
+    if check_firewall_rule():
+        try:
+            os.makedirs(os.path.dirname(marca), exist_ok=True)
+            with open(marca, 'w') as f:
+                f.write('ok')
+        except Exception:
+            pass
 
 try:
     setup_firewall()
@@ -45,7 +66,15 @@ try:
         app.setWindowIcon(QIcon(icono_path))
         window = MainWindow()
         window.show()
-        sys.exit(app.exec())
+        codigo = app.exec()
+        # Cierre inmediato: el servidor web corre en un hilo que no se puede detener
+        # desde aqui y antes hacia esperar al cerrar. Los datos ya se guardaron en closeEvent.
+        try:
+            import logging
+            logging.shutdown()
+        except Exception:
+            pass
+        os._exit(codigo)
 
 except Exception:
     # Como administrador, la carpeta actual puede ser C:\Windows\System32 (sin permiso de escritura).

@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import (
     QLabel, QPushButton, QStackedWidget, QMessageBox
 )
 from PyQt6.QtGui import QPixmap
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 try:
@@ -18,8 +18,6 @@ except ImportError as e:
     sys.exit(1)
 
 from path_manager import get_persistent_path, get_asset_path
-from server.server_worker import ServerWorker
-from server.server_thread import ServerThread
 from views.attendance_page import AttendancePage
 from views.cocina_page import CocinaPage
 from views.barra_page import BarraPage
@@ -96,6 +94,13 @@ class MainWindow(QMainWindow):
         
         self.load_stylesheet("style.qss")
 
+        # El servidor (Flask/SocketIO) se arranca justo despues de mostrar la ventana,
+        # asi la app aparece en pantalla sin esperar a que carguen esas librerias.
+        QTimer.singleShot(50, self._iniciar_servidor)
+
+    def _iniciar_servidor(self):
+        from server.server_worker import ServerWorker
+        from server.server_thread import ServerThread
         logger.info("Creando ServerWorker en Hilo Principal...")
         self.server_worker = ServerWorker()
 
@@ -232,18 +237,18 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         logger.info("Cerrando la aplicación...")
 
-        if hasattr(self, 'thread') and self.thread.isRunning():
-            logger.info("Deteniendo el hilo del servidor...")
-            self.server_worker.stop_server() 
-            self.thread.quit()
-            
-            logger.info("Esperando finalización del hilo...")
-            if not self.thread.wait(3000): 
-                logger.warning("El hilo del servidor tardo demasiado, pero terminara junto con el proceso.")
-            else:
-                logger.info("Hilo del servidor detenido limpiamente.")
-        
-        self.save_app_config() 
+        # Primero se guarda todo; la base de datos ya confirma (commit) cada operacion.
+        self.save_app_config()
+        try:
+            from src.database.connection import db_manager
+            conn = db_manager.get_conn()
+            conn.commit()
+            conn.close()
+        except Exception as e:
+            logger.warning(f"No se pudo cerrar la base de datos limpiamente: {e}")
+        # El servidor web (werkzeug) no se puede detener desde la ventana: antes se esperaban
+        # 3 segundos inutilmente. Ahora el proceso termina de inmediato al cerrar (ver app.py).
+        logger.info("Aplicacion cerrada.")
         super().closeEvent(event)
 
     def on_kds_externo_update(self, destino):
