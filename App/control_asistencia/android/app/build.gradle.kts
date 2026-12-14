@@ -30,11 +30,24 @@ android {
         versionName = flutter.versionName
     }
 
+    // Firma fija de El Puestito: la clave vive en los secretos de GitHub y el workflow
+    // la deja en ANDROID_KEYSTORE_PATH. Sin ella (p. ej. compilando en una PC) se usa la de debug.
+    val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val keystorePass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    signingConfigs {
+        if (!keystorePath.isNullOrEmpty() && !keystorePass.isNullOrEmpty()) {
+            create("puestito") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePass
+                keyAlias = "puestito"
+                keyPassword = keystorePass
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("puestito") ?: signingConfigs.getByName("debug")
         }
     }
 }

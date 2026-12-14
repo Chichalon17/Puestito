@@ -66,6 +66,19 @@ jobs:
           channel: stable
           flutter-version: 3.35.7
           cache: true
+      - name: Firma fija de las apps
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/puestito.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/puestito.jks" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "Usando la firma fija de El Puestito"
+          else
+            echo "::warning::Sin secretos ANDROID_KEYSTORE_*: se firma con una clave temporal"
+          fi
       - run: flutter pub get
       - run: flutter build apk --release
       - run: cp build/app/outputs/flutter-apk/app-release.apk build/Asistencia_Puestito.apk
@@ -91,6 +104,19 @@ jobs:
           channel: stable
           flutter-version: 3.35.7
           cache: true
+      - name: Firma fija de las apps
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/puestito.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/puestito.jks" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "Usando la firma fija de El Puestito"
+          else
+            echo "::warning::Sin secretos ANDROID_KEYSTORE_*: se firma con una clave temporal"
+          fi
       - run: flutter pub get
       - run: flutter build apk --release
       - run: cp build/app/outputs/flutter-apk/app-release.apk build/Meseros_Puestito.apk
