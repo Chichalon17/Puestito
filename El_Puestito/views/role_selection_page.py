@@ -68,6 +68,9 @@ class RoleSelectionPage(QWidget):
             }   
 
     def handle_card_click(self, card, role_name):
+        # Se vuelve a leer config.json en cada intento: asi un PIN cambiado en Ajustes
+        # funciona de inmediato, sin reiniciar el programa.
+        self.ROLE_PINS = self._load_pins_from_config()
         correct_pin = self.ROLE_PINS.get(role_name)
         
         dialog = PinDialog(correct_pin, role_name, parent=self)

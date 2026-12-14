@@ -150,6 +150,20 @@ class MainWindow(QMainWindow):
             self.app_config = default_config 
 
     def save_app_config(self):
+        # Se combina con lo que hay en disco para no pisar cambios hechos desde otras pantallas
+        try:
+            with open(self.config_file_path, "r", encoding="utf-8") as f:
+                en_disco = json.load(f)
+            if isinstance(en_disco, dict):
+                combinado = {**en_disco, **self.app_config}
+                # Se actualiza el mismo diccionario que comparten las pestanas de Admin
+                self.app_config.clear()
+                self.app_config.update(combinado)
+        except Exception:
+            pass
+        return self._escribir_config()
+
+    def _escribir_config(self):
         try:
             with open(self.config_file_path, "w") as f:
                 json.dump(self.app_config, f, indent=4)
@@ -237,8 +251,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         logger.info("Cerrando la aplicación...")
 
-        # Primero se guarda todo; la base de datos ya confirma (commit) cada operacion.
-        self.save_app_config()
+        # La configuracion ya se guarda en el momento en que se cambia (Ajustes, Mesas,
+        # Impresora). Antes aqui se volvia a escribir config.json con la copia que el programa
+        # tenia en memoria desde el arranque, y eso podia devolver valores viejos (como el PIN).
         try:
             from src.database.connection import db_manager
             conn = db_manager.get_conn()
