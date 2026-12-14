@@ -58,6 +58,17 @@ class EmployeeFormDialog(QDialog):
         form_layout.addRow("Rol:", self.rol_combo)
         form_layout.addRow("ID Huella:", self.fingerprint_input)
 
+        # PIN personal para la app de meseros (4 digitos). Vacio = no puede usar la app.
+        from PyQt6.QtGui import QRegularExpressionValidator
+        from PyQt6.QtCore import QRegularExpression
+        self.pin_mesero_input = QLineEdit()
+        self.pin_mesero_input.setPlaceholderText("Opcional · 4 dígitos para la app de meseros")
+        self.pin_mesero_input.setMaxLength(4)
+        self.pin_mesero_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.pin_mesero_input.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,4}"), self))
+        self.pin_mesero_input.textChanged.connect(self.validate_form)
+        form_layout.addRow("PIN Mesero:", self.pin_mesero_input)
+
         layout.addLayout(form_layout)
 
         self.warning_label = QLabel("Los campos ID y Nombre son obligatorios.")
@@ -84,12 +95,20 @@ class EmployeeFormDialog(QDialog):
             rol = self.employee_data.get("rol", "")
             if rol in self.available_roles:
                 self.rol_combo.setCurrentText(rol)
-            self.fingerprint_input.setText(str(self.employee_data.get("fingerprint_id", "")))
+            huella = self.employee_data.get("fingerprint_id")
+            self.fingerprint_input.setText("" if huella is None else str(huella))
+            self.pin_mesero_input.setText(str(self.employee_data.get("pin_mesero") or ""))
 
     def validate_form(self):
         id_text = self.id_input.text().strip()
         nombre_text = self.nombre_input.text().strip()
-        is_valid = bool(id_text) and bool(nombre_text)
+        pin_text = self.pin_mesero_input.text().strip() if hasattr(self, "pin_mesero_input") else ""
+        pin_ok = (pin_text == "" or len(pin_text) == 4)
+        is_valid = bool(id_text) and bool(nombre_text) and pin_ok
+        if hasattr(self, "pin_mesero_input"):
+            self.pin_mesero_input.setStyleSheet(
+                "padding: 6px; border-radius: 4px; background: #2b2b2b; color: white; border: 1px solid "
+                + ("#555;" if pin_ok else "#ff4c4c;"))
         
         error_style = "padding: 6px; border-radius: 4px; background: #2b2b2b; color: white; border: 1px solid #ff4c4c;"
         normal_style = "padding: 6px; border-radius: 4px; background: #2b2b2b; color: white; border: 1px solid #555;"
@@ -112,7 +131,8 @@ class EmployeeFormDialog(QDialog):
             "id": self.id_input.text().strip(),
             "nombre": self.nombre_input.text().strip(),
             "rol": self.rol_combo.currentText(),
-            "fingerprint_id": self.fingerprint_input.text().strip() or None
+            "fingerprint_id": self.fingerprint_input.text().strip() or None,
+            "pin_mesero": self.pin_mesero_input.text().strip()
         }
 
 class EmployeesTab(QWidget):
@@ -211,6 +231,7 @@ class EmployeesTab(QWidget):
 
             result = self.app_controller.agregar_empleado(data['id'], data['nombre'], data['rol'], data['fingerprint_id'])
             if result:
+                self._guardar_pin_mesero(data['id'], data['pin_mesero'])
                 self.refresh_employee_table()
             else:
                 QMessageBox.critical(self, "Error", "No se pudo añadir el empleado.")
@@ -233,7 +254,15 @@ class EmployeesTab(QWidget):
                 return
 
             self.app_controller.editar_empleado(original_id, data['id'], data['nombre'], data['rol'], data['fingerprint_id'])
+            self._guardar_pin_mesero(data['id'], data['pin_mesero'])
             self.refresh_employee_table()
+
+    def _guardar_pin_mesero(self, employee_id, pin):
+        try:
+            self.app_controller.employee_repo.set_pin_mesero(employee_id, pin)
+        except Exception as e:
+            logger.error(f"No se pudo guardar el PIN de mesero de {employee_id}: {e}")
+            QMessageBox.warning(self, "PIN de mesero", f"El empleado se guardó, pero no su PIN de mesero:\n{e}")
 
     def delete_employee(self):
         current_row = self.employee_table.currentRow()

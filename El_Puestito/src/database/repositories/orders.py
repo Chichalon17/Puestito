@@ -43,6 +43,19 @@ class OrderRepository:
             id_orden = cursor.lastrowid
             
             items_data = orden_completa.get('items', [])
+
+            # Mesero que tomo esta parte de la orden (se guarda tambien el nombre,
+            # para que los reportes lo conserven aunque el empleado se borre despues)
+            id_mesero = str(orden_completa.get('mesero_id') or '').strip() or None
+            nombre_mesero = None
+            if id_mesero:
+                cursor.execute("SELECT nombre FROM empleados WHERE id_empleado = ?", (id_mesero,))
+                emp = cursor.fetchone()
+                if emp:
+                    nombre_mesero = emp['nombre']
+                else:
+                    logger.warning(f"Orden con mesero desconocido '{id_mesero}'.")
+                    id_mesero = None
             
             detalle_batch = []
             for item in items_data:
@@ -87,15 +100,17 @@ class OrderRepository:
 
                 detalle_batch.append((
                     id_orden, item_id, cantidad, precio_unitario, nombre,
-                    item.get('imagen'), item.get('notas', ''), destino, id_cerveza, nombre_cerveza
+                    item.get('imagen'), item.get('notas', ''), destino, id_cerveza, nombre_cerveza,
+                    id_mesero, nombre_mesero
                 ))
 
             cursor.executemany(
                 """
                 INSERT INTO orden_detalle (
                     id_orden, id_item_menu, cantidad, precio_unitario_congelado,
-                    nombre_congelado, imagen_congelada, notas, destino, id_cerveza, nombre_cerveza
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    nombre_congelado, imagen_congelada, notas, destino, id_cerveza, nombre_cerveza,
+                    id_mesero, nombre_mesero
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 detalle_batch
             )
@@ -119,11 +134,12 @@ class OrderRepository:
             o.id_orden, o.mesa_key, o.fecha_apertura,
             d.id_detalle, d.cantidad, d.precio_unitario_congelado AS precio_unitario,
             d.nombre_congelado AS nombre, d.imagen_congelada AS imagen,
-            d.notas, d.id_item_menu AS item_id, d.estado_item, d.nombre_cerveza
+            d.notas, d.id_item_menu AS item_id, d.estado_item, d.nombre_cerveza,
+            d.nombre_mesero
         FROM ordenes o
         LEFT JOIN orden_detalle d ON o.id_orden = d.id_orden
         WHERE o.estado = 'activa'
-        ORDER BY o.fecha_apertura;
+        ORDER BY o.fecha_apertura, d.id_detalle;
         """
         rows = db_manager.fetchall(query)
         
@@ -134,7 +150,8 @@ class OrderRepository:
                 caja_data[mesa_key] = {
                     'id_orden_db': row['id_orden'],
                     'fecha_apertura': row['fecha_apertura'],
-                    'items': []
+                    'items': [],
+                    'meseros': []
                 }
             if row['id_detalle'] is not None:
                 item_dict = {
@@ -142,9 +159,13 @@ class OrderRepository:
                     'nombre': row['nombre'], 'cantidad': row['cantidad'],
                     'precio_unitario': row['precio_unitario'] / 100.0, 'imagen': row['imagen'],
                     'notas': row['notas'], 'estado_item': row['estado_item'],
-                    'nombre_cerveza': row['nombre_cerveza']
+                    'nombre_cerveza': row['nombre_cerveza'],
+                    'mesero': row['nombre_mesero']
                 }
                 caja_data[mesa_key]['items'].append(item_dict)
+                mesero = row['nombre_mesero']
+                if mesero and mesero not in caja_data[mesa_key]['meseros']:
+                    caja_data[mesa_key]['meseros'].append(mesero)
         return caja_data
 
     def registrar_impresion_proforma(self, mesa_key):
@@ -208,9 +229,9 @@ class OrderRepository:
                 else:
                     cursor.execute("UPDATE orden_detalle SET cantidad = cantidad - ? WHERE id_detalle = ?", (qty_split, id_detalle))
                     cursor.execute("""
-                        INSERT INTO orden_detalle (id_orden, id_item_menu, cantidad, precio_unitario_congelado, nombre_congelado, imagen_congelada, notas, destino, estado_item, id_cerveza, nombre_cerveza)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, (id_destino, row['id_item_menu'], qty_split, row['precio_unitario_congelado'], row['nombre_congelado'], row['imagen_congelada'], row.get('notas', ''), row['destino'], row['estado_item'], row.get('id_cerveza'), row.get('nombre_cerveza')))
+                        INSERT INTO orden_detalle (id_orden, id_item_menu, cantidad, precio_unitario_congelado, nombre_congelado, imagen_congelada, notas, destino, estado_item, id_cerveza, nombre_cerveza, id_mesero, nombre_mesero)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (id_destino, row['id_item_menu'], qty_split, row['precio_unitario_congelado'], row['nombre_congelado'], row['imagen_congelada'], row.get('notas', ''), row['destino'], row['estado_item'], row.get('id_cerveza'), row.get('nombre_cerveza'), row.get('id_mesero'), row.get('nombre_mesero')))
             
             if '-' in original_mesa_key:
                 cursor.execute("SELECT COUNT(*) FROM orden_detalle WHERE id_orden = ?", (id_orden_origen,))
@@ -282,7 +303,7 @@ class OrderRepository:
     def _get_active_orders_by_destino(self, destino_busqueda):
         query = """
         SELECT o.mesa_key, o.fecha_apertura, d.id_detalle, d.nombre_congelado AS nombre,
-               d.cantidad, d.notas, d.imagen_congelada AS imagen, d.nombre_cerveza
+               d.cantidad, d.notas, d.imagen_congelada AS imagen, d.nombre_cerveza, d.nombre_mesero
         FROM ordenes o
         JOIN orden_detalle d ON o.id_orden = d.id_orden
         WHERE o.estado = 'activa' AND d.destino = ? AND d.estado_item = 'pendiente'
@@ -293,12 +314,18 @@ class OrderRepository:
         for item in rows:
             mesa_key = item['mesa_key']
             if mesa_key not in ordenes_dict:
-                ordenes_dict[mesa_key] = {'numero_mesa': mesa_key, 'timestamp': item['fecha_apertura'], 'items': []}
+                ordenes_dict[mesa_key] = {'numero_mesa': mesa_key, 'timestamp': item['fecha_apertura'],
+                                          'items': [], 'meseros': []}
             ordenes_dict[mesa_key]['items'].append({
                 'id_detalle': item['id_detalle'], 'nombre': item['nombre'],
                 'cantidad': item['cantidad'], 'notas': item['notas'],
-                'imagen': item['imagen'], 'nombre_cerveza': item['nombre_cerveza']
+                'imagen': item['imagen'], 'nombre_cerveza': item['nombre_cerveza'],
+                'mesero': item['nombre_mesero']
             })
+            if item['nombre_mesero'] and item['nombre_mesero'] not in ordenes_dict[mesa_key]['meseros']:
+                ordenes_dict[mesa_key]['meseros'].append(item['nombre_mesero'])
+        for orden in ordenes_dict.values():
+            orden['mesero'] = ", ".join(orden['meseros'])
         return list(ordenes_dict.values())
 
     def get_active_cocina_orders(self): return self._get_active_orders_by_destino('cocina')
@@ -315,9 +342,9 @@ class OrderRepository:
             else:
                 cursor.execute("UPDATE orden_detalle SET cantidad = cantidad - 1 WHERE id_detalle = ?", (id_detalle,))
                 cursor.execute("""
-                    INSERT INTO orden_detalle (id_orden, id_item_menu, cantidad, precio_unitario_congelado, nombre_congelado, imagen_congelada, notas, destino, estado_item, id_cerveza, nombre_cerveza)
-                    VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'listo', ?, ?)
-                """, (row['id_orden'], row['id_item_menu'], row['precio_unitario_congelado'], row['nombre_congelado'], row['imagen_congelada'], row.get('notas', ''), row['destino'], row.get('id_cerveza'), row.get('nombre_cerveza')))
+                    INSERT INTO orden_detalle (id_orden, id_item_menu, cantidad, precio_unitario_congelado, nombre_congelado, imagen_congelada, notas, destino, estado_item, id_cerveza, nombre_cerveza, id_mesero, nombre_mesero)
+                    VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'listo', ?, ?, ?, ?)
+                """, (row['id_orden'], row['id_item_menu'], row['precio_unitario_congelado'], row['nombre_congelado'], row['imagen_congelada'], row.get('notas', ''), row['destino'], row.get('id_cerveza'), row.get('nombre_cerveza'), row.get('id_mesero'), row.get('nombre_mesero')))
             conn.commit()
             return True
         except sqlite3.Error:
@@ -434,5 +461,21 @@ class OrderRepository:
             ) t GROUP BY nombre ORDER BY cantidad_total DESC LIMIT 5;
         """, (start_date_obj.isoformat(), end_date_obj.isoformat(), start_date_obj.isoformat(), end_date_obj.isoformat()))
         return [dict(row) for row in rows]
+
+    def get_sales_by_waiter_range(self, start_date, end_date):
+        """Ventas cobradas por mesero entre dos fechas (incluidas). Devuelve una lista ordenada
+        de mayor a menor: [{'mesero', 'total', 'ordenes', 'productos'}]."""
+        rows = db_manager.fetchall("""
+            SELECT COALESCE(NULLIF(d.nombre_mesero, ''), 'Sin registrar') AS mesero,
+                   SUM(d.cantidad * d.precio_unitario_congelado) AS total_centavos,
+                   COUNT(DISTINCT o.id_orden) AS ordenes,
+                   SUM(d.cantidad) AS productos
+            FROM ordenes o JOIN orden_detalle d ON o.id_orden = d.id_orden
+            WHERE o.estado = 'cerrada' AND d.estado_item != 'cancelado'
+              AND DATE(o.fecha_cierre) BETWEEN DATE(?) AND DATE(?)
+            GROUP BY mesero ORDER BY total_centavos DESC;
+        """, (str(start_date), str(end_date)))
+        return [{"mesero": r['mesero'], "total": (r['total_centavos'] or 0) / 100.0,
+                 "ordenes": r['ordenes'], "productos": r['productos']} for r in rows]
 
 order_repo = OrderRepository()

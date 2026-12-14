@@ -1,4 +1,5 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QCalendarWidget, QFrame, QTableWidget, QHeaderView, QTableWidgetItem
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QCalendarWidget, QFrame, QTableWidget, QHeaderView, QTableWidgetItem, QComboBox
+import datetime
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from logger_setup import setup_logger
@@ -64,7 +65,6 @@ class ReportsTab(QWidget):
         reportes_layout.addWidget(top_container)
         lbl_desglose = QLabel("Desglose de productos:")
         lbl_desglose.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 10px;")
-        reportes_layout.addWidget(lbl_desglose)
         self.report_table = QTableWidget()
         self.report_table.setObjectName("employee_table") 
         self.report_table.setColumnCount(2)
@@ -78,7 +78,43 @@ class ReportsTab(QWidget):
         btn_web_report.setFixedHeight(40)
         btn_web_report.clicked.connect(self.abrir_reportes_web)
         reportes_layout.addWidget(btn_web_report) 
-        reportes_layout.addWidget(self.report_table)
+
+        # Productos (izquierda) y ventas por mesero (derecha)
+        tablas_layout = QHBoxLayout()
+        col_productos = QVBoxLayout()
+        col_productos.addWidget(lbl_desglose)
+        col_productos.addWidget(self.report_table)
+
+        col_meseros = QVBoxLayout()
+        meseros_header = QHBoxLayout()
+        lbl_meseros = QLabel("Ventas por mesero:")
+        lbl_meseros.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 10px;")
+        self.periodo_meseros = QComboBox()
+        self.periodo_meseros.addItems(["Día seleccionado", "Semana (lun–dom)", "Mes completo"])
+        self.periodo_meseros.currentIndexChanged.connect(self.mostrar_ventas_por_mesero)
+        meseros_header.addWidget(lbl_meseros)
+        meseros_header.addStretch()
+        meseros_header.addWidget(self.periodo_meseros)
+        col_meseros.addLayout(meseros_header)
+
+        self.lbl_rango_meseros = QLabel("")
+        self.lbl_rango_meseros.setStyleSheet("color: #aaa; font-size: 12px;")
+        col_meseros.addWidget(self.lbl_rango_meseros)
+
+        self.meseros_table = QTableWidget()
+        self.meseros_table.setObjectName("employee_table")
+        self.meseros_table.setColumnCount(4)
+        self.meseros_table.setHorizontalHeaderLabels(["Mesero", "Órdenes", "Productos", "Total (C$)"])
+        hh = self.meseros_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for c in (1, 2, 3):
+            hh.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        self.meseros_table.verticalHeader().setVisible(False)
+        col_meseros.addWidget(self.meseros_table)
+
+        tablas_layout.addLayout(col_productos, 1)
+        tablas_layout.addLayout(col_meseros, 1)
+        reportes_layout.addLayout(tablas_layout)
         self.calendar.selectionChanged.connect(self.mostrar_reporte_del_dia)
 
     def mostrar_reporte_del_dia(self):
@@ -97,6 +133,39 @@ class ReportsTab(QWidget):
             self.report_table.setItem(row, 0, item_nombre)
             self.report_table.setItem(row, 1, item_cantidad)
         logger.info(f"Reporte generado. Total: C${total_ventas:.2f}")
+        self.mostrar_ventas_por_mesero()
+
+    def _rango_meseros(self):
+        dia = self.calendar.selectedDate().toPyDate()
+        modo = self.periodo_meseros.currentIndex()
+        if modo == 1:  # semana lunes-domingo que contiene el dia
+            inicio = dia - datetime.timedelta(days=dia.weekday())
+            return inicio, inicio + datetime.timedelta(days=6)
+        if modo == 2:  # mes completo
+            inicio = dia.replace(day=1)
+            siguiente = (inicio + datetime.timedelta(days=32)).replace(day=1)
+            return inicio, siguiente - datetime.timedelta(days=1)
+        return dia, dia
+
+    def mostrar_ventas_por_mesero(self, *args):
+        inicio, fin = self._rango_meseros()
+        if inicio == fin:
+            self.lbl_rango_meseros.setText(inicio.strftime("%d/%m/%Y"))
+        else:
+            self.lbl_rango_meseros.setText(f"Del {inicio.strftime('%d/%m/%Y')} al {fin.strftime('%d/%m/%Y')}")
+        try:
+            filas = self.app_controller.order_repo.get_sales_by_waiter_range(inicio.isoformat(), fin.isoformat())
+        except Exception as e:
+            logger.error(f"Error en ventas por mesero: {e}")
+            filas = []
+        self.meseros_table.setRowCount(len(filas))
+        for row, f in enumerate(filas):
+            valores = [f["mesero"], str(f["ordenes"]), str(f["productos"]), f"{f['total']:,.2f}"]
+            for col, texto in enumerate(valores):
+                celda = QTableWidgetItem(texto)
+                if col > 0:
+                    celda.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.meseros_table.setItem(row, col, celda)
 
     def abrir_reportes_web(self):
         selected_date = self.calendar.selectedDate().toPyDate().isoformat()

@@ -130,6 +130,55 @@ class ApiService {
     }
   }
 
+  /// Empleados que tienen PIN de mesero. null = no se pudo conectar.
+  Future<List<Map<String, String>>?> getMeseros() async {
+    final baseUrl = await getServerUrl();
+    if (baseUrl == null) return null;
+    try {
+      final headers = await _getHeaders();
+      final response = await http
+          .get(Uri.parse('$baseUrl/meseros'), headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return null;
+      final List<dynamic> data = json.decode(response.body);
+      return data
+          .map((e) => {
+                'id': (e['id'] ?? '').toString(),
+                'nombre': (e['nombre'] ?? '').toString(),
+              })
+          .where((e) => e['id']!.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Valida el PIN del mesero. Devuelve {'ok': bool, 'id', 'nombre', 'error'}.
+  Future<Map<String, dynamic>> loginMesero(String employeeId, String pin) async {
+    final baseUrl = await getServerUrl();
+    if (baseUrl == null) return {'ok': false, 'error': 'Servidor no configurado. Escanea el QR.'};
+    try {
+      final headers = await _getHeaders();
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/mesero/login'),
+            headers: headers,
+            body: json.encode({'employee_id': employeeId, 'pin': pin}),
+          )
+          .timeout(const Duration(seconds: 8));
+      Map<String, dynamic> body = {};
+      try {
+        body = json.decode(response.body) as Map<String, dynamic>;
+      } catch (_) {}
+      if (response.statusCode == 200 && body['ok'] == true) {
+        return {'ok': true, 'id': body['id'].toString(), 'nombre': body['nombre'].toString()};
+      }
+      return {'ok': false, 'error': body['error'] ?? 'No se pudo iniciar sesión (${response.statusCode})'};
+    } catch (e) {
+      return {'ok': false, 'error': 'Sin conexión con el servidor'};
+    }
+  }
+
   Future<Map<String, dynamic>?> getMenu() async {
     final baseUrl = await getServerUrl();
     if (baseUrl == null) return null;

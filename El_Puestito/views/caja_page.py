@@ -89,6 +89,11 @@ class CajaPage(QWidget):
         
         cuenta_title = QLabel("Detalle de la Cuenta")
         cuenta_title.setObjectName("section_title")
+
+        # Mesero(s) que tomaron la orden de la mesa seleccionada
+        self.mesero_label = QLabel("")
+        self.mesero_label.setStyleSheet("color: #f39c12; font-size: 14px; font-weight: bold; padding: 2px 0 6px 0;")
+        self.mesero_label.hide()
         
         self.tabla_cuenta = QTableWidget()
         self.tabla_cuenta.setObjectName("tabla_cuenta_caja")
@@ -189,6 +194,7 @@ class CajaPage(QWidget):
         buttons_layout.addWidget(self.cobrar_button)
 
         right_layout.addWidget(cuenta_title)
+        right_layout.addWidget(self.mesero_label)
         right_layout.addWidget(self.tabla_cuenta)
         right_layout.addWidget(total_frame)
         right_layout.addLayout(buttons_layout)
@@ -318,6 +324,12 @@ class CajaPage(QWidget):
             self.tabla_cuenta.setItem(row, 3, item_sub)
             
         self.total_label.setText(f"C$ {total:,.2f}")
+        meseros = orden.get('meseros') or []
+        if meseros:
+            self.mesero_label.setText("Atendió: " + ", ".join(meseros))
+            self.mesero_label.show()
+        else:
+            self.mesero_label.hide()
         self.tabla_cuenta.setUpdatesEnabled(True)
 
     def _preparar_datos_orden(self, mesa_key):
@@ -329,8 +341,10 @@ class CajaPage(QWidget):
         total = sum(item['cantidad'] * item['precio_unitario'] for item in items)
         
         return {
+            'mesa_key': mesa_key,
             'items': items,
-            'total': total
+            'total': total,
+            'meseros': orden.get('meseros') or []
         }
 
     def imprimir_proforma(self):
@@ -390,6 +404,7 @@ class CajaPage(QWidget):
 
     def _limpiar_tabla(self):
         self.tabla_cuenta.setRowCount(0)
+        self.mesero_label.hide()
         self.total_label.setText("C$ 0.00")
         btn = self.mesas_button_group.checkedButton()
         if btn:

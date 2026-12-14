@@ -46,6 +46,12 @@ class OrderTicket(QFrame):
         header_layout.addWidget(self.time_label)
 
         main_layout.addLayout(header_layout)
+
+        # Mesero(s) que tomaron el pedido
+        self.mesero_label = QLabel()
+        self.mesero_label.setStyleSheet("color: #f39c12; font-size: 13px; font-weight: bold;")
+        self.mesero_label.hide()
+        main_layout.addWidget(self.mesero_label)
         
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
@@ -89,6 +95,12 @@ class OrderTicket(QFrame):
         self.datos = nueva_orden_data
         mesa_str = str(self.datos.get('numero_mesa', '?'))
         self.mesa_label.setText(f"Mesa {mesa_str}")
+        mesero = self.datos.get('mesero') or ", ".join(self.datos.get('meseros') or [])
+        if mesero:
+            self.mesero_label.setText(f"Mesero: {mesero}")
+            self.mesero_label.show()
+        else:
+            self.mesero_label.hide()
 
         if 'fecha_apertura' in self.datos:
             try:

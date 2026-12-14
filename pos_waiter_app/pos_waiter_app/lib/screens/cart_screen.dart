@@ -7,6 +7,7 @@ import '../providers/cart_provider.dart';
 import '../services/api_service.dart';
 import '../models/menu_models.dart'; 
 import '../services/socket_service.dart';
+import '../services/session_service.dart';
 
 class CartScreen extends StatefulWidget {
   const CartScreen({super.key});
@@ -104,6 +105,18 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
+  /// Mesero con sesión activa. Si la sesión venció (otro día), lo manda a identificarse.
+  Future<MeseroSesion?> _meseroActual() async {
+    final mesero = await SessionService.getMesero();
+    if (mesero == null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Identifícate con tu PIN para enviar la orden.')),
+      );
+      Navigator.of(context).pushNamed('/login');
+    }
+    return mesero;
+  }
+
   Future<void> _sendOrder() async {
     final cart = Provider.of<CartProvider>(context, listen: false);
     final messenger = ScaffoldMessenger.of(context);
@@ -147,13 +160,16 @@ class _CartScreenState extends State<CartScreen> {
       }
     }
 
+    final mesero = await _meseroActual();
+    if (mesero == null) return;
+
     setState(() => _isSending = true);
 
     final resultado = await cart.submitOrder(
       _apiService,
       _tableNumber!.toString(),
       _childTables.map((e) => e.toString()).toList(),
-      '101',
+      mesero.id,
       targetAccountKey: targetAccountKey,
       newAccountName: newAccountName,
     );
@@ -275,6 +291,9 @@ class _CartScreenState extends State<CartScreen> {
     final destination = await _selectTargetForNewItems(existingOrders);
     if (destination == null) return;
 
+    final mesero = await _meseroActual();
+    if (mesero == null) return;
+
     setState(() => _isSending = true);
 
     String? targetAccountKey;
@@ -306,7 +325,7 @@ class _CartScreenState extends State<CartScreen> {
       _apiService,
       _tableNumber!.toString(),
       _childTables.map((e) => e.toString()).toList(),
-      '101',
+      mesero.id,
       targetAccountKey: targetAccountKey,
       newAccountName: newAccountName,
       customItems: itemsToSend,

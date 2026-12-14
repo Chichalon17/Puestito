@@ -27,7 +27,8 @@ class SchemaManager:
             deviceId TEXT UNIQUE,
             fingerprint_id INTEGER UNIQUE,
             fcm_token TEXT,
-            recibe_alertas INTEGER DEFAULT 1
+            recibe_alertas INTEGER DEFAULT 1,
+            pin_mesero TEXT
         );
         """)
 
@@ -100,6 +101,8 @@ class SchemaManager:
             estado_item TEXT NOT NULL DEFAULT 'pendiente',
             id_cerveza TEXT,
             nombre_cerveza TEXT,
+            id_mesero TEXT,
+            nombre_mesero TEXT,
             FOREIGN KEY (id_orden) REFERENCES ordenes (id_orden),
             FOREIGN KEY (id_item_menu) REFERENCES menu_items (id_item)
         );
@@ -144,6 +147,17 @@ class SchemaManager:
                 
             if 'recibe_alertas' not in columns_emp:
                 db_manager.execute("ALTER TABLE empleados ADD COLUMN recibe_alertas INTEGER DEFAULT 1;")
+
+            if 'pin_mesero' not in columns_emp:
+                logger.info("Migracion de esquema: Agregando pin_mesero en empleados.")
+                db_manager.execute("ALTER TABLE empleados ADD COLUMN pin_mesero TEXT;")
+
+            cursor.execute("PRAGMA table_info(orden_detalle)")
+            columns_det = [info[1] for info in cursor.fetchall()]
+            if 'id_mesero' not in columns_det:
+                logger.info("Migracion de esquema: Agregando mesero en orden_detalle.")
+                db_manager.execute("ALTER TABLE orden_detalle ADD COLUMN id_mesero TEXT;")
+                db_manager.execute("ALTER TABLE orden_detalle ADD COLUMN nombre_mesero TEXT;")
                 
             cursor.execute("PRAGMA table_info(ordenes)")
             columns_ordenes = [info[1] for info in cursor.fetchall()]

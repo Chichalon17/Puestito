@@ -77,6 +77,18 @@ class EmployeeRepository:
             logger.error(f"Error eliminando empleado {employee_id}: {e}")
             return None
 
+    def set_pin_mesero(self, employee_id, pin):
+        """Guarda (o borra, con pin vacio) el PIN personal para la app de meseros."""
+        pin = (pin or "").strip() or None
+        return db_manager.execute("UPDATE empleados SET pin_mesero = ? WHERE id_empleado = ?;", (pin, employee_id))
+
+    def verificar_pin_mesero(self, employee_id, pin):
+        """Devuelve el empleado si el PIN coincide; None si no."""
+        emp = self.get_employee_by_id(employee_id)
+        if not emp or not emp.get('pin_mesero'):
+            return None
+        return emp if str(emp['pin_mesero']).strip() == str(pin or "").strip() else None
+
     def link_device_to_employee(self, employee_id, device_id):
         return db_manager.execute("UPDATE empleados SET deviceId = ? WHERE id_empleado = ?;", (device_id, employee_id))
 

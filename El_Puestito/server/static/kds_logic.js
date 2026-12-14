@@ -193,6 +193,14 @@ if (window.location.pathname.startsWith('/kds/')) {
             header.appendChild(mesaBadge);
             header.appendChild(timerBadge);
             card.appendChild(header);
+
+            // Mesero(s) que tomaron el pedido
+            if (group.mesero) {
+                const meseroDiv = document.createElement('div');
+                meseroDiv.className = 'mesero-badge';
+                meseroDiv.textContent = 'Mesero: ' + group.mesero;
+                card.appendChild(meseroDiv);
+            }
             
             const itemsContainer = document.createElement('div');
             itemsContainer.className = 'card-items';

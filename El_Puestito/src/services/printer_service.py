@@ -135,6 +135,11 @@ class PrinterService:
                 else:
                     self.printer.text(f"Mesa: {mesa_key}\n")
                     self.printer.text("Cuenta Principal\n")
+
+                meseros = order_data.get('meseros') or []
+                if meseros:
+                    self.printer.set(align='left', bold=False)
+                    self.printer.text(f"Atendio: {', '.join(meseros)}"[:64] + "\n")
                 
                 self.printer.text("-" * 32 + "\n")
                 self.printer.set(align='left', bold=False)

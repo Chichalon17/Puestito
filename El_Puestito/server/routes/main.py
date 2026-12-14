@@ -83,3 +83,55 @@ def get_employees():
         return jsonify(employee_list)
     except Exception:
         return jsonify({"error": "Error interno"}), 500
+
+
+# ---------------------------------------------------------------------------
+# App de meseros: cada mesero se identifica con su nombre y su PIN personal
+# ---------------------------------------------------------------------------
+import time as _time
+_intentos_pin = {}  # ip -> [marcas de tiempo de intentos fallidos]
+_MAX_INTENTOS = 5
+_VENTANA_SEG = 60
+
+
+@main_bp.route('/meseros', methods=['GET'])
+@require_auth
+def listar_meseros():
+    """Empleados que tienen PIN de mesero configurado (solo id y nombre)."""
+    try:
+        from src.database.repositories.employees import employee_repo
+        empleados = employee_repo.get_employees() or []
+        lista = [{"id": e.get("id_empleado"), "nombre": e.get("nombre")}
+                 for e in empleados if e.get("id_empleado") and e.get("nombre") and e.get("pin_mesero")]
+        return jsonify(lista)
+    except Exception as e:
+        logger.error(f"Error listando meseros: {e}")
+        return jsonify({"error": "Error interno"}), 500
+
+
+@main_bp.route('/mesero/login', methods=['POST'])
+@require_auth
+def login_mesero():
+    ip = request.remote_addr or "?"
+    ahora = _time.time()
+    recientes = [t for t in _intentos_pin.get(ip, []) if ahora - t < _VENTANA_SEG]
+    _intentos_pin[ip] = recientes
+    if len(recientes) >= _MAX_INTENTOS:
+        return jsonify({"ok": False, "error": "Demasiados intentos. Espera un minuto."}), 429
+
+    data = request.get_json(silent=True) or {}
+    employee_id = str(data.get("employee_id") or "").strip()
+    pin = str(data.get("pin") or "").strip()
+    if not employee_id or not pin:
+        return jsonify({"ok": False, "error": "Faltan datos"}), 400
+
+    from src.database.repositories.employees import employee_repo
+    emp = employee_repo.verificar_pin_mesero(employee_id, pin)
+    if not emp:
+        _intentos_pin[ip].append(ahora)
+        logger.warning(f"PIN de mesero incorrecto para {employee_id} desde {ip}")
+        return jsonify({"ok": False, "error": "PIN incorrecto"}), 401
+
+    _intentos_pin.pop(ip, None)
+    logger.info(f"Mesero {emp['nombre']} ({employee_id}) inicio sesion desde {ip}")
+    return jsonify({"ok": True, "id": emp["id_empleado"], "nombre": emp["nombre"]})

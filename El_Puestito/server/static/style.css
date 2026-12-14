@@ -254,3 +254,10 @@ body {
 
 .kds-grid::-webkit-scrollbar { width: 6px; }
 .kds-grid::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+/* Mesero que tomo el pedido */
+.mesero-badge {
+    color: #f39c12;
+    font-weight: 700;
+    font-size: 15px;
+    padding: 10px 20px 0 20px;
+}

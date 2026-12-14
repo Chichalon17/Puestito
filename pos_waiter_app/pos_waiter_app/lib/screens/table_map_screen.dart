@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/socket_service.dart';
 import '../services/api_service.dart';
 import '../services/push_notification_service.dart';
+import '../services/session_service.dart';
 import 'order_detail_screen.dart';
 
 class TableMapScreen extends StatefulWidget {
@@ -21,11 +22,13 @@ class _TableMapScreenState extends State<TableMapScreen> {
   
   StreamSubscription? _configSubscription;
   bool _recibeAlertas = true;
+  MeseroSesion? _mesero;
 
   @override
   void initState() {
     super.initState();
     _loadPreferences();
+    _verificarSesion();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadConfigAndInit();
       
@@ -40,6 +43,35 @@ class _TableMapScreenState extends State<TableMapScreen> {
   void dispose() {
     _configSubscription?.cancel();
     super.dispose();
+  }
+
+  /// Si nadie ha iniciado sesión hoy en este celular, se pide nombre y PIN.
+  Future<void> _verificarSesion() async {
+    final mesero = await SessionService.getMesero();
+    if (!mounted) return;
+    if (mesero == null) {
+      Navigator.of(context).pushReplacementNamed('/login');
+      return;
+    }
+    setState(() => _mesero = mesero);
+  }
+
+  Future<void> _cambiarMesero() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cambiar mesero'),
+        content: Text('¿Cerrar la sesión de ${_mesero?.nombre ?? 'este mesero'}?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cambiar')),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+    await SessionService.cerrar();
+    if (!mounted) return;
+    Navigator.of(context).pushReplacementNamed('/login');
   }
 
   Future<void> _loadPreferences() async {
@@ -223,6 +255,18 @@ class _TableMapScreenState extends State<TableMapScreen> {
                 Icon(Icons.circle, size: 10, color: socketService.isConnected ? Colors.green : Colors.red),
                 const SizedBox(width: 5),
                 Text(socketService.isConnected ? "Conectado" : "Desconectado", style: const TextStyle(fontSize: 12)),
+                if (_mesero != null) ...[
+                  const SizedBox(width: 10),
+                  const Icon(Icons.person, size: 13),
+                  const SizedBox(width: 3),
+                  Flexible(
+                    child: Text(
+                      _mesero!.nombre,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
               ],
             )
           ],
@@ -241,6 +285,11 @@ class _TableMapScreenState extends State<TableMapScreen> {
           IconButton(
             icon: const Icon(Icons.qr_code), 
             onPressed: () => Navigator.of(context).pushNamed('/scanner').then((_) => _loadConfigAndInit())
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: 'Cambiar mesero',
+            onPressed: _cambiarMesero,
           ),
         ],
       ),
