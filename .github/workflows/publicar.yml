@@ -80,7 +80,15 @@ jobs:
             echo "::warning::Sin secretos ANDROID_KEYSTORE_*: se firma con una clave temporal"
           fi
       - run: flutter pub get
-      - run: flutter build apk --release
+      # Reintenta si falla una descarga temporal de Gradle
+      - name: Compilar APK
+        run: |
+          for intento in 1 2 3; do
+            flutter build apk --release && exit 0
+            echo "::warning::Intento $intento fallo; reintentando en 30 s"
+            sleep 30
+          done
+          exit 1
       - run: cp build/app/outputs/flutter-apk/app-release.apk build/Asistencia_Puestito.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -118,7 +126,15 @@ jobs:
             echo "::warning::Sin secretos ANDROID_KEYSTORE_*: se firma con una clave temporal"
           fi
       - run: flutter pub get
-      - run: flutter build apk --release
+      # Reintenta si falla una descarga temporal de Gradle
+      - name: Compilar APK
+        run: |
+          for intento in 1 2 3; do
+            flutter build apk --release && exit 0
+            echo "::warning::Intento $intento fallo; reintentando en 30 s"
+            sleep 30
+          done
+          exit 1
       - run: cp build/app/outputs/flutter-apk/app-release.apk build/Meseros_Puestito.apk
       - uses: actions/upload-artifact@v4
         with:
