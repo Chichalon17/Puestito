@@ -179,6 +179,32 @@ class ApiService {
     }
   }
 
+  /// Un solo PIN para todo: devuelve {'ok', 'tipo': 'mesero'|'kds', 'id', 'nombre', 'destino', 'error'}.
+  Future<Map<String, dynamic>> loginApp(String pin) async {
+    final baseUrl = await getServerUrl();
+    if (baseUrl == null) return {'ok': false, 'error': 'Servidor no configurado. Escanea el QR.'};
+    try {
+      final headers = await _getHeaders();
+      final response = await http
+          .post(Uri.parse('$baseUrl/app/login'), headers: headers, body: json.encode({'pin': pin}))
+          .timeout(const Duration(seconds: 8));
+      Map<String, dynamic> body = {};
+      try {
+        body = json.decode(response.body) as Map<String, dynamic>;
+      } catch (_) {}
+      if (response.statusCode == 200 && body['ok'] == true) return body;
+      if (response.statusCode == 404) {
+        return {'ok': false, 'error': 'El programa de la PC está desactualizado. Instala la versión nueva.'};
+      }
+      return {'ok': false, 'error': body['error'] ?? 'No se pudo entrar (${response.statusCode})'};
+    } catch (e) {
+      return {
+        'ok': false,
+        'error': 'Sin conexión con la PC. Revisa que El Puestito esté abierto y el Wi‑Fi.'
+      };
+    }
+  }
+
   Future<Map<String, dynamic>?> getMenu() async {
     final baseUrl = await getServerUrl();
     if (baseUrl == null) return null;

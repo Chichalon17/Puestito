@@ -12,6 +12,8 @@ class SessionService {
   static const _kId = 'mesero_id';
   static const _kNombre = 'mesero_nombre';
   static const _kFecha = 'mesero_fecha';
+  static const _kKdsPin = 'kds_pin';
+  static const _kKdsDestino = 'kds_destino';
 
   static String _hoy() {
     final ahora = DateTime.now();
@@ -32,6 +34,8 @@ class SessionService {
 
   static Future<void> guardar(String id, String nombre) async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kKdsPin);
+    await prefs.remove(_kKdsDestino);
     await prefs.setString(_kId, id);
     await prefs.setString(_kNombre, nombre);
     await prefs.setString(_kFecha, _hoy());
@@ -43,4 +47,32 @@ class SessionService {
     await prefs.remove(_kNombre);
     await prefs.remove(_kFecha);
   }
+
+  // ---- Cocina / barra: la sesión queda guardada hasta que se cierre ----
+  static Future<KdsSesion?> getKds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final pin = prefs.getString(_kKdsPin);
+    final destino = prefs.getString(_kKdsDestino);
+    if (pin == null || pin.isEmpty || destino == null) return null;
+    return KdsSesion(pin, destino);
+  }
+
+  static Future<void> guardarKds(String pin, String destino) async {
+    final prefs = await SharedPreferences.getInstance();
+    await cerrar();
+    await prefs.setString(_kKdsPin, pin);
+    await prefs.setString(_kKdsDestino, destino);
+  }
+
+  static Future<void> cerrarKds() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kKdsPin);
+    await prefs.remove(_kKdsDestino);
+  }
+}
+
+class KdsSesion {
+  final String pin;
+  final String destino; // 'cocina' o 'barra'
+  const KdsSesion(this.pin, this.destino);
 }

@@ -89,6 +89,20 @@ class EmployeeRepository:
             return None
         return emp if str(emp['pin_mesero']).strip() == str(pin or "").strip() else None
 
+    def buscar_por_pin(self, pin):
+        """Empleados que tienen ese PIN personal (deberia ser uno solo)."""
+        pin = str(pin or "").strip()
+        if not pin:
+            return []
+        return db_manager.fetchall("SELECT * FROM empleados WHERE TRIM(pin_mesero) = ?;", (pin,))
+
+    def pin_en_uso(self, pin, excluir_id=None):
+        """Nombre del otro empleado que ya usa ese PIN, o None si esta libre."""
+        for emp in self.buscar_por_pin(pin):
+            if str(emp['id_empleado']) != str(excluir_id):
+                return emp['nombre']
+        return None
+
     def link_device_to_employee(self, employee_id, device_id):
         return db_manager.execute("UPDATE empleados SET deviceId = ? WHERE id_empleado = ?;", (device_id, employee_id))
 

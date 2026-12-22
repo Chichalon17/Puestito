@@ -9,6 +9,7 @@ import './screens/menu_screen.dart';
 import './screens/cart_screen.dart';
 import './screens/scanner_screen.dart';
 import './screens/login_mesero_screen.dart';
+import './screens/kds_screen.dart';
 
 final GlobalKey<ScaffoldMessengerState> globalMessengerKey = GlobalKey<ScaffoldMessengerState>();
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -40,7 +41,7 @@ class MyApp extends StatelessWidget {
         navigatorKey: navigatorKey,
         scaffoldMessengerKey: globalMessengerKey,
         debugShowCheckedModeBanner: false,
-        title: 'POS Mesero - El Puestito',
+        title: 'El Puestito',
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.orange),
           useMaterial3: true,
@@ -52,6 +53,7 @@ class MyApp extends StatelessWidget {
           '/cart': (ctx) => const CartScreen(),
           '/scanner': (ctx) => const ScannerScreen(),
           '/login': (ctx) => const LoginMeseroScreen(),
+          '/kds': (ctx) => const KdsScreen(),
         },
       ),
     );

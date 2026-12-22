@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Asistencia">
+<meta name="theme-color" content="#15161a">
+<link rel="apple-touch-icon" href="/static/icono_puestito.png">
+<link rel="icon" href="/static/icono_puestito.png">
+<title>Asistencia · El Puestito</title>
+<style>
+  :root { --naranja: #e67e22; --fondo: #15161a; --tarjeta: #22242b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--fondo); color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom); user-select: none; }
+  .logo { width: 72px; height: 72px; border-radius: 18px; }
+  h1 { font-size: 24px; margin: 10px 0 2px; }
+  .reloj { font-size: 44px; font-weight: 700; letter-spacing: 1px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+  .fecha { color: #9ca3af; margin-bottom: 14px; text-transform: capitalize; }
+  .puntos { display: flex; gap: 14px; height: 24px; margin: 8px 0 6px; }
+  .punto { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #6b7280; }
+  .punto.lleno { background: var(--naranja); border-color: var(--naranja); }
+  .msg { min-height: 22px; color: #f87171; text-align: center; margin-bottom: 8px; }
+  .teclado { display: grid; grid-template-columns: repeat(3, 84px); gap: 14px; }
+  .tecla { height: 84px; border-radius: 50%; border: none; background: var(--tarjeta); color: #fff;
+    font-size: 30px; font-weight: 500; cursor: pointer; }
+  .tecla:active { background: #3a3d46; }
+  .tecla.ok { background: var(--naranja); }
+  .tecla.vacia { visibility: hidden; }
+  .panel { display: none; flex-direction: column; align-items: center; text-align: center; width: 100%; max-width: 360px; }
+  .panel.visible { display: flex; }
+  .nombre { font-size: 26px; font-weight: 700; margin: 8px 0; }
+  .ultimo { color: #9ca3af; margin-bottom: 22px; }
+  .grande { width: 100%; padding: 22px; border-radius: 16px; border: none; font-size: 24px; font-weight: 700; color: #fff; cursor: pointer; }
+  .entrada { background: #16a34a; }
+  .salida { background: #dc2626; }
+  .cancelar { margin-top: 14px; background: none; border: none; color: #9ca3af; font-size: 17px; padding: 12px; cursor: pointer; }
+  .check { font-size: 80px; line-height: 1; }
+  .ayuda { color: #6b7280; font-size: 13px; text-align: center; margin-top: 22px; max-width: 320px; }
+</style>
+</head>
+<body>
+  <img class="logo" src="/static/icono_puestito.png" alt="">
+  <h1>Asistencia</h1>
+  <div class="reloj" id="reloj">--:--</div>
+  <div class="fecha" id="fecha"></div>
+
+  <!-- 1. Poner el PIN -->
+  <div class="panel visible" id="pPin">
+    <div class="puntos" id="puntos"></div>
+    <div class="msg" id="msg"></div>
+    <div class="teclado" id="teclado"></div>
+    <div class="ayuda">Escribe tu PIN personal. Para tenerlo como app: Compartir → "Agregar a pantalla de inicio".</div>
+  </div>
+
+  <!-- 2. Confirmar entrada o salida -->
+  <div class="panel" id="pConfirmar">
+    <div>Hola,</div>
+    <div class="nombre" id="cNombre"></div>
+    <div class="ultimo" id="cUltimo"></div>
+    <button class="grande" id="cBoton"></button>
+    <button class="cancelar" onclick="reiniciar()">Cancelar</button>
+  </div>
+
+  <!-- 3. Listo -->
+  <div class="panel" id="pListo">
+    <div class="check" id="lIcono">✅</div>
+    <div class="nombre" id="lTexto"></div>
+    <div class="ultimo" id="lHora"></div>
+    <button class="cancelar" onclick="reiniciar()">Listo</button>
+  </div>
+
+<script>
+  const LARGO = 4;
+  let pin = "";
+  let ocupado = false;
+  let temporizador = null;
+
+  const dias = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+  const meses = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  function tic() {
+    const d = new Date();
+    let h = d.getHours(), m = d.getMinutes();
+    const ap = h >= 12 ? "pm" : "am";
+    h = h % 12 || 12;
+    document.getElementById("reloj").textContent = h + ":" + String(m).padStart(2, "0") + " " + ap;
+    document.getElementById("fecha").textContent = dias[d.getDay()] + " " + d.getDate() + " de " + meses[d.getMonth()];
+  }
+  tic(); setInterval(tic, 1000);
+
+  function pintarPuntos() {
+    const c = document.getElementById("puntos");
+    c.innerHTML = "";
+    for (let i = 0; i < LARGO; i++) {
+      const p = document.createElement("div");
+      p.className = "punto" + (i < pin.length ? " lleno" : "");
+      c.appendChild(p);
+    }
+  }
+
+  function mostrar(id) {
+    for (const p of ["pPin", "pConfirmar", "pListo"]) {
+      document.getElementById(p).classList.toggle("visible", p === id);
+    }
+  }
+
+  function reiniciar() {
+    clearTimeout(temporizador);
+    pin = ""; ocupado = false;
+    document.getElementById("msg").textContent = "";
+    pintarPuntos();
+    mostrar("pPin");
+  }
+
+  function tecla(t) {
+    if (ocupado) return;
+    document.getElementById("msg").textContent = "";
+    if (t === "⌫") pin = pin.slice(0, -1);
+    else if (pin.length < LARGO) pin += t;
+    pintarPuntos();
+    if (pin.length === LARGO) enviar(false);
+  }
+
+  async function enviar(confirmar) {
+    ocupado = true;
+    try {
+      const r = await fetch("/api/asistencia-web", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin, confirmar })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) {
+        if (confirmar) { mostrar("pPin"); }
+        pin = ""; pintarPuntos();
+        document.getElementById("msg").textContent = d.error || "No se pudo marcar. Intenta otra vez.";
+        if (navigator.vibrate) navigator.vibrate(200);
+        ocupado = false;
+        return;
+      }
+      if (d.pregunta) {
+        document.getElementById("cNombre").textContent = d.nombre;
+        document.getElementById("cUltimo").textContent = d.ultimo ? "Última marca: " + d.ultimo : "";
+        const b = document.getElementById("cBoton");
+        b.textContent = d.tipo === "entrada" ? "Marcar ENTRADA" : "Marcar SALIDA";
+        b.className = "grande " + d.tipo;
+        b.onclick = () => enviar(true);
+        mostrar("pConfirmar");
+        ocupado = false;
+        temporizador = setTimeout(reiniciar, 30000);
+        return;
+      }
+      clearTimeout(temporizador);
+      document.getElementById("lIcono").textContent = d.tipo === "entrada" ? "✅" : "👋";
+      document.getElementById("lTexto").textContent =
+        (d.tipo === "entrada" ? "Entrada registrada" : "Salida registrada");
+      document.getElementById("lHora").textContent = d.nombre + " · " + d.hora;
+      mostrar("pListo");
+      temporizador = setTimeout(reiniciar, 6000);
+    } catch (e) {
+      pin = ""; pintarPuntos();
+      document.getElementById("msg").textContent = "Sin conexión con la PC. Revisa el Wi-Fi y que El Puestito esté abierto.";
+      mostrar("pPin");
+      ocupado = false;
+    }
+  }
+
+  const teclas = ["1","2","3","4","5","6","7","8","9","","0","⌫"];
+  const tec = document.getElementById("teclado");
+  for (const t of teclas) {
+    const b = document.createElement("button");
+    b.className = "tecla" + (t === "" ? " vacia" : "");
+    b.textContent = t;
+    b.addEventListener("click", () => tecla(t));
+    tec.appendChild(b);
+  }
+  pintarPuntos();
+</script>
+</body>
+</html>

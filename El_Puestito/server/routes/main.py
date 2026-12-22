@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, request, current_app, send_from_directory
+from flask import render_template, Blueprint, jsonify, request, current_app, send_from_directory
 from logger_setup import setup_logger
 from server.routes.kds import require_auth
 from src.path_manager import get_persistent_path, get_asset_path
@@ -135,3 +135,105 @@ def login_mesero():
     _intentos_pin.pop(ip, None)
     logger.info(f"Mesero {emp['nombre']} ({employee_id}) inicio sesion desde {ip}")
     return jsonify({"ok": True, "id": emp["id_empleado"], "nombre": emp["nombre"]})
+
+
+# ---------------------------------------------------------------------------
+# App unica (meseros + cocina + barra): un solo PIN decide a donde entra.
+# ---------------------------------------------------------------------------
+def _limite_superado(ip, ahora):
+    recientes = [t for t in _intentos_pin.get(ip, []) if ahora - t < _VENTANA_SEG]
+    _intentos_pin[ip] = recientes
+    return len(recientes) >= _MAX_INTENTOS
+
+
+@main_bp.route('/app/login', methods=['POST'])
+@require_auth
+def login_app():
+    ip = request.remote_addr or "?"
+    ahora = _time.time()
+    if _limite_superado(ip, ahora):
+        return jsonify({"ok": False, "error": "Demasiados intentos. Espera un minuto."}), 429
+
+    pin = str((request.get_json(silent=True) or {}).get("pin") or "").strip()
+    if not pin:
+        return jsonify({"ok": False, "error": "Escribe tu PIN"}), 400
+
+    destino = current_app.worker.PINS_WEB_MAP.get(pin)
+    if destino:
+        _intentos_pin.pop(ip, None)
+        logger.info(f"App: entrada a {destino} desde {ip}")
+        return jsonify({"ok": True, "tipo": "kds", "destino": destino})
+
+    from src.database.repositories.employees import employee_repo
+    empleados = employee_repo.buscar_por_pin(pin)
+    if len(empleados) > 1:
+        logger.warning(f"PIN repetido en {len(empleados)} empleados")
+        return jsonify({"ok": False, "error": "Ese PIN lo tienen varios empleados. Cambialo en la PC (Empleados)."}), 409
+    if not empleados:
+        _intentos_pin.setdefault(ip, []).append(ahora)
+        logger.warning(f"App: PIN incorrecto desde {ip}")
+        return jsonify({"ok": False, "error": "PIN incorrecto"}), 401
+
+    emp = empleados[0]
+    _intentos_pin.pop(ip, None)
+    logger.info(f"Mesero {emp['nombre']} ({emp['id_empleado']}) inicio sesion desde {ip}")
+    return jsonify({"ok": True, "tipo": "mesero", "id": emp["id_empleado"], "nombre": emp["nombre"]})
+
+
+# ---------------------------------------------------------------------------
+# Asistencia desde el navegador (iPhone o cualquier celular) con PIN personal.
+# ---------------------------------------------------------------------------
+@main_bp.route('/asistencia', methods=['GET'])
+def asistencia_web():
+    return render_template('asistencia.html')
+
+
+@main_bp.route('/api/asistencia-web', methods=['POST'])
+def marcar_asistencia_web():
+    import datetime
+    ip = request.remote_addr or "?"
+    ahora = _time.time()
+    if _limite_superado(ip, ahora):
+        return jsonify({"ok": False, "error": "Demasiados intentos. Espera un minuto."}), 429
+
+    data = request.get_json(silent=True) or {}
+    pin = str(data.get("pin") or "").strip()
+    confirmar = bool(data.get("confirmar"))
+    from src.database.repositories.employees import employee_repo
+    from src.services.attendance_service import attendance_service
+    empleados = employee_repo.buscar_por_pin(pin)
+    if len(empleados) > 1:
+        return jsonify({"ok": False, "error": "Ese PIN lo tienen varios empleados. Pide que lo cambien en la PC."}), 409
+    if not empleados:
+        _intentos_pin.setdefault(ip, []).append(ahora)
+        logger.warning(f"Asistencia web: PIN incorrecto desde {ip}")
+        return jsonify({"ok": False, "error": "PIN incorrecto"}), 401
+    _intentos_pin.pop(ip, None)
+
+    emp = empleados[0]
+    ultimo = attendance_service.get_last_attendance_event(emp["id_empleado"])
+    tipo = "salida" if ultimo and ultimo["tipo"] == "entrada" else "entrada"
+
+    # Primero se pregunta; se marca solo cuando la persona confirma.
+    if not confirmar:
+        ultimo_txt = None
+        if ultimo:
+            try:
+                ts = datetime.datetime.fromisoformat(ultimo["timestamp"])
+                ultimo_txt = f"{ultimo['tipo'].capitalize()} el {ts.strftime('%d/%m')} a las {ts.strftime('%I:%M %p').lower()}"
+            except Exception:
+                ultimo_txt = None
+        return jsonify({"ok": True, "pregunta": True, "nombre": emp["nombre"], "tipo": tipo, "ultimo": ultimo_txt})
+
+    if ultimo:
+        try:
+            dif = (datetime.datetime.now() - datetime.datetime.fromisoformat(ultimo["timestamp"])).total_seconds()
+            if dif < 60:
+                return jsonify({"ok": False, "error": "Ya marcaste hace menos de un minuto."}), 409
+        except Exception:
+            pass
+
+    current_app.worker._registrar_evento(emp["id_empleado"], tipo)
+    hora = datetime.datetime.now().strftime('%I:%M %p').lower()
+    logger.info(f"Asistencia web: {tipo} de {emp['nombre']} desde {ip}")
+    return jsonify({"ok": True, "nombre": emp["nombre"], "tipo": tipo, "hora": hora})

@@ -47,6 +47,12 @@ class _TableMapScreenState extends State<TableMapScreen> {
 
   /// Si nadie ha iniciado sesión hoy en este celular, se pide nombre y PIN.
   Future<void> _verificarSesion() async {
+    // Si este aparato es de cocina o barra, va directo a sus pedidos.
+    if (await SessionService.getKds() != null) {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacementNamed('/kds');
+      return;
+    }
     final mesero = await SessionService.getMesero();
     if (!mounted) return;
     if (mesero == null) {

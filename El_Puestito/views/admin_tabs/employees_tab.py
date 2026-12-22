@@ -62,12 +62,12 @@ class EmployeeFormDialog(QDialog):
         from PyQt6.QtGui import QRegularExpressionValidator
         from PyQt6.QtCore import QRegularExpression
         self.pin_mesero_input = QLineEdit()
-        self.pin_mesero_input.setPlaceholderText("Opcional · 4 dígitos para la app de meseros")
+        self.pin_mesero_input.setPlaceholderText("Opcional · 4 dígitos (app de meseros y asistencia)")
         self.pin_mesero_input.setMaxLength(4)
         self.pin_mesero_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.pin_mesero_input.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,4}"), self))
         self.pin_mesero_input.textChanged.connect(self.validate_form)
-        form_layout.addRow("PIN Mesero:", self.pin_mesero_input)
+        form_layout.addRow("PIN personal:", self.pin_mesero_input)
 
         layout.addLayout(form_layout)
 
@@ -259,6 +259,25 @@ class EmployeesTab(QWidget):
             self.refresh_employee_table()
 
     def _guardar_pin_mesero(self, employee_id, pin):
+        pin = (pin or "").strip()
+        if pin:
+            pines_kds = {}
+            try:
+                pines_kds = {str(v).strip(): k for k, v in
+                             (self.app_controller.config.get("seguridad", {}).get("pines_acceso", {}) or {}).items()}
+            except Exception:
+                pass
+            if pin in pines_kds:
+                QMessageBox.warning(self, "PIN personal",
+                                    f"El PIN {pin} ya es el PIN de {pines_kds[pin]}.\n"
+                                    "El empleado se guardó, pero sin PIN. Edítalo y ponle otro.")
+                return
+            otro = self.app_controller.employee_repo.pin_en_uso(pin, excluir_id=employee_id)
+            if otro:
+                QMessageBox.warning(self, "PIN personal",
+                                    f"Ese PIN ya lo tiene {otro}. Cada empleado necesita un PIN distinto.\n"
+                                    "El empleado se guardó, pero sin cambiar el PIN. Edítalo y ponle otro.")
+                return
         try:
             self.app_controller.employee_repo.set_pin_mesero(employee_id, pin)
         except Exception as e:

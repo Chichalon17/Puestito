@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/session_service.dart';
 
-/// El mesero elige su nombre y pone su PIN personal.
-/// Así cada orden queda registrada con quien la tomó.
+/// Un solo PIN para entrar. Según el PIN, la app abre:
+///  - el mapa de mesas (PIN personal del mesero),
+///  - los pedidos de cocina (PIN de cocina) o
+///  - los pedidos de barra (PIN de barra).
 class LoginMeseroScreen extends StatefulWidget {
   const LoginMeseroScreen({super.key});
 
@@ -12,61 +14,69 @@ class LoginMeseroScreen extends StatefulWidget {
 }
 
 class _LoginMeseroScreenState extends State<LoginMeseroScreen> {
+  static const _largo = 4;
   final ApiService _api = ApiService();
-  List<Map<String, String>>? _meseros;
-  bool _cargando = true;
+  String _pin = '';
+  String? _error;
+  bool _enviando = false;
   bool _sinServidor = false;
 
   @override
   void initState() {
     super.initState();
-    _cargar();
+    _revisarServidor();
   }
 
-  Future<void> _cargar() async {
-    setState(() {
-      _cargando = true;
-      _sinServidor = false;
-    });
+  Future<void> _revisarServidor() async {
     final url = await _api.getServerUrl();
-    if (url == null) {
-      if (!mounted) return;
-      setState(() {
-        _cargando = false;
-        _sinServidor = true;
-        _meseros = null;
-      });
-      return;
-    }
-    final lista = await _api.getMeseros();
-    if (!mounted) return;
-    setState(() {
-      _meseros = lista;
-      _cargando = false;
-    });
+    if (mounted) setState(() => _sinServidor = url == null);
   }
 
   Future<void> _escanearQR() async {
     await Navigator.of(context).pushNamed('/scanner');
-    if (mounted) _cargar();
+    if (mounted) _revisarServidor();
   }
 
-  Future<void> _pedirPin(Map<String, String> mesero) async {
-    final resultado = await showDialog<Map<String, dynamic>>(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => _PinDialog(api: _api, mesero: mesero),
-    );
-    if (resultado == null || resultado['ok'] != true) return;
+  void _tecla(String t) {
+    if (_enviando) return;
+    setState(() {
+      _error = null;
+      if (t == '<') {
+        if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1);
+      } else if (_pin.length < _largo) {
+        _pin += t;
+      }
+    });
+    if (_pin.length == _largo) _entrar();
+  }
 
-    await SessionService.guardar(resultado['id'] as String, resultado['nombre'] as String);
+  Future<void> _entrar() async {
+    setState(() => _enviando = true);
+    final r = await _api.loginApp(_pin);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Hola, ${resultado['nombre']}')),
-    );
+    if (r['ok'] != true) {
+      setState(() {
+        _enviando = false;
+        _error = (r['error'] ?? 'PIN incorrecto').toString();
+        _pin = '';
+      });
+      return;
+    }
+
+    final nav = Navigator.of(context);
+    if (r['tipo'] == 'kds') {
+      await SessionService.guardarKds(_pin, r['destino'].toString());
+      if (!mounted) return;
+      nav.pushNamedAndRemoveUntil('/kds', (_) => false);
+      return;
+    }
+
+    final nombre = r['nombre'].toString();
+    await SessionService.guardar(r['id'].toString(), nombre);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hola, $nombre')));
     // Si se llegó aquí desde el carrito (sesión vencida), se regresa a él;
     // si no, se abre el mapa de mesas.
-    final nav = Navigator.of(context);
     if (nav.canPop()) {
       nav.pop();
     } else {
@@ -74,17 +84,37 @@ class _LoginMeseroScreenState extends State<LoginMeseroScreen> {
     }
   }
 
+  Widget _boton(String t) {
+    return Padding(
+      padding: const EdgeInsets.all(7),
+      child: SizedBox(
+        width: 78,
+        height: 78,
+        child: t.isEmpty
+            ? const SizedBox()
+            : FilledButton.tonal(
+                style: FilledButton.styleFrom(shape: const CircleBorder()),
+                onPressed: () => _tecla(t),
+                child: t == '<'
+                    ? const Icon(Icons.backspace_outlined)
+                    : Text(t, style: const TextStyle(fontSize: 28)),
+              ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    const filas = [
+      ['1', '2', '3'],
+      ['4', '5', '6'],
+      ['7', '8', '9'],
+      ['', '0', '<'],
+    ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('¿Quién atiende?'),
+        title: const Text('El Puestito'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Actualizar',
-            onPressed: _cargar,
-          ),
           IconButton(
             icon: const Icon(Icons.qr_code),
             tooltip: 'Escanear QR del servidor',
@@ -92,184 +122,75 @@ class _LoginMeseroScreenState extends State<LoginMeseroScreen> {
           ),
         ],
       ),
-      body: _contenido(),
-    );
-  }
-
-  Widget _mensaje(IconData icono, String titulo, String detalle, {Widget? boton}) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icono, size: 64, color: Colors.orange),
-            const SizedBox(height: 16),
-            Text(titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text(detalle, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: Colors.black54)),
-            if (boton != null) ...[const SizedBox(height: 24), boton],
-          ],
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: _sinServidor ? _conectar() : _teclado(filas),
+          ),
         ),
       ),
     );
   }
 
-  Widget _contenido() {
-    if (_cargando) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_sinServidor) {
-      return _mensaje(
-        Icons.qr_code_scanner,
-        'Conecta con la PC',
-        'Escanea el QR de conexión que aparece en el programa de la PC.',
-        boton: FilledButton.icon(
+  Widget _conectar() {
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.qr_code_scanner, size: 64, color: Colors.orange),
+        const SizedBox(height: 16),
+        const Text('Conecta con la PC',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        const Text('Escanea el QR de conexión que aparece en el programa de la PC.',
+            textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: Colors.black54)),
+        const SizedBox(height: 24),
+        FilledButton.icon(
           onPressed: _escanearQR,
           icon: const Icon(Icons.qr_code),
           label: const Text('Escanear QR'),
         ),
-      );
-    }
-    if (_meseros == null) {
-      return _mensaje(
-        Icons.wifi_off,
-        'Sin conexión',
-        'No se pudo conectar con la PC. Revisa que el programa esté abierto y que el celular esté en la misma red Wi‑Fi.',
-        boton: FilledButton.icon(
-          onPressed: _cargar,
-          icon: const Icon(Icons.refresh),
-          label: const Text('Reintentar'),
-        ),
-      );
-    }
-    if (_meseros!.isEmpty) {
-      return _mensaje(
-        Icons.person_off,
-        'No hay meseros con PIN',
-        'En la PC entra a Administración → Empleados → Editar, y asigna un "PIN Mesero" de 4 dígitos.',
-        boton: FilledButton.icon(
-          onPressed: _cargar,
-          icon: const Icon(Icons.refresh),
-          label: const Text('Actualizar'),
-        ),
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: _cargar,
-      child: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: _meseros!.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (ctx, i) {
-          final m = _meseros![i];
-          final nombre = m['nombre'] ?? '';
-          return Card(
-            elevation: 1,
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              leading: CircleAvatar(
-                backgroundColor: Colors.orange.shade100,
-                child: Text(
-                  nombre.isNotEmpty ? nombre[0].toUpperCase() : '?',
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepOrange),
-                ),
-              ),
-              title: Text(nombre, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _pedirPin(m),
-            ),
-          );
-        },
-      ),
+      ]),
     );
   }
-}
 
-class _PinDialog extends StatefulWidget {
-  final ApiService api;
-  final Map<String, String> mesero;
-  const _PinDialog({required this.api, required this.mesero});
-
-  @override
-  State<_PinDialog> createState() => _PinDialogState();
-}
-
-class _PinDialogState extends State<_PinDialog> {
-  final TextEditingController _ctrl = TextEditingController();
-  bool _enviando = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _entrar() async {
-    final pin = _ctrl.text.trim();
-    if (pin.length != 4) {
-      setState(() => _error = 'El PIN tiene 4 dígitos');
-      return;
-    }
-    setState(() {
-      _enviando = true;
-      _error = null;
-    });
-    final r = await widget.api.loginMesero(widget.mesero['id']!, pin);
-    if (!mounted) return;
-    if (r['ok'] == true) {
-      Navigator.of(context).pop(r);
-    } else {
-      setState(() {
-        _enviando = false;
-        _error = r['error']?.toString() ?? 'PIN incorrecto';
-        _ctrl.clear();
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.mesero['nombre'] ?? ''),
-      content: Column(
+  Widget _teclado(List<List<String>> filas) {
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.lock_outline, size: 48, color: Colors.orange),
+      const SizedBox(height: 8),
+      const Text('Ingresa tu PIN', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 4),
+      const Text('Meseros: tu PIN personal · Cocina y barra: su PIN',
+          textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
+      const SizedBox(height: 18),
+      Row(
         mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('Escribe tu PIN personal'),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _ctrl,
-            autofocus: true,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            maxLength: 4,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 28, letterSpacing: 12),
-            decoration: InputDecoration(
-              counterText: '',
-              border: const OutlineInputBorder(),
-              errorText: _error,
+        children: List.generate(
+          _largo,
+          (i) => Container(
+            margin: const EdgeInsets.symmetric(horizontal: 8),
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: i < _pin.length ? Colors.orange : Colors.transparent,
+              border: Border.all(color: Colors.orange, width: 2),
             ),
-            onChanged: (v) {
-              if (v.length == 4 && !_enviando) _entrar();
-            },
-            onSubmitted: (_) => _entrar(),
           ),
-        ],
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _enviando ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          onPressed: _enviando ? null : _entrar,
+      SizedBox(
+        height: 56,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
           child: _enviando
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('Entrar'),
+              ? const Center(child: CircularProgressIndicator())
+              : Text(_error ?? '',
+                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
         ),
-      ],
-    );
+      ),
+      for (final fila in filas)
+        Row(mainAxisSize: MainAxisSize.min, children: fila.map(_boton).toList()),
+    ]);
   }
 }

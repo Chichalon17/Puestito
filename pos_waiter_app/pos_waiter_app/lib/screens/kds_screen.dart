@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
@@ -6,21 +9,85 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:vibration/vibration.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import '../api.dart';
-import '../main.dart';
-import 'conectar.dart';
-import 'pin.dart';
+import '../services/api_service.dart';
+import '../services/session_service.dart';
 
-/// Pedidos de barra en vivo. Cada tarjeta es una mesa con sus bebidas pendientes.
-class PantallaPedidos extends StatefulWidget {
-  final Api api;
-  const PantallaPedidos({super.key, required this.api});
+const colorFondo = Color(0xFF15161A);
+const colorTarjeta = Color(0xFF22242B);
+const colorMarca = Color(0xFFE67E22);
 
-  @override
-  State<PantallaPedidos> createState() => _PantallaPedidosState();
+/// Llamadas al servidor para cocina/barra (API key + PIN de cocina o barra).
+class _KdsApi {
+  String servidor = '';
+  String apiKey = '';
+  String pin = '';
+  String destino = 'barra';
+
+  Future<bool> cargar() async {
+    final api = ApiService();
+    final s = await SessionService.getKds();
+    final url = await api.getServerUrl();
+    if (s == null || url == null) return false;
+    servidor = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+    apiKey = await api.getApiKey();
+    pin = s.pin;
+    destino = s.destino;
+    return true;
+  }
+
+  Map<String, String> get _headers =>
+      {'Content-Type': 'application/json', 'X-API-KEY': apiKey, 'X-KDS-PIN': pin};
+
+  Future<List<Map<String, dynamic>>> ordenes() async {
+    final r = await http
+        .get(Uri.parse('$servidor/api/app-kds/orders'), headers: _headers)
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode == 401) throw _SesionInvalida();
+    if (r.statusCode != 200) throw Exception('Error ${r.statusCode}');
+    final d = jsonDecode(r.body);
+    final lista = (d is Map ? d['ordenes'] as List? : null) ?? [];
+    return lista.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<void> marcarListo(String mesa) async {
+    final r = await http
+        .post(Uri.parse('$servidor/api/app-kds/complete'),
+            headers: _headers, body: jsonEncode({'mesa_key': mesa}))
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode == 401) throw _SesionInvalida();
+    if (r.statusCode != 200) throw Exception('No se pudo marcar');
+  }
 }
 
-class _PantallaPedidosState extends State<PantallaPedidos> {
+class _SesionInvalida implements Exception {}
+
+/// Pedidos de barra en vivo. Cada tarjeta es una mesa con sus bebidas pendientes.
+class KdsScreen extends StatelessWidget {
+  const KdsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: colorFondo,
+        colorScheme: ColorScheme.fromSeed(seedColor: colorMarca, brightness: Brightness.dark),
+        appBarTheme: const AppBarTheme(backgroundColor: colorFondo, elevation: 0),
+        useMaterial3: true,
+      ),
+      child: const _PantallaPedidos(),
+    );
+  }
+}
+
+class _PantallaPedidos extends StatefulWidget {
+  const _PantallaPedidos();
+
+  @override
+  State<_PantallaPedidos> createState() => _PantallaPedidosState();
+}
+
+class _PantallaPedidosState extends State<_PantallaPedidos> {
   List<Map<String, dynamic>> _ordenes = [];
   final Set<dynamic> _vistos = {};
   bool _primeraCarga = true;
@@ -32,11 +99,20 @@ class _PantallaPedidosState extends State<PantallaPedidos> {
   bool _cargando = false;
   final Set<String> _enviando = {};
 
-  Api get api => widget.api;
+  final api = _KdsApi();
 
   @override
   void initState() {
     super.initState();
+    _iniciar();
+  }
+
+  Future<void> _iniciar() async {
+    if (!await api.cargar()) {
+      _irALogin();
+      return;
+    }
+    if (mounted) setState(() {});
     WakelockPlus.enable().catchError((_) {});
     _conectarSocket();
     _cargar();
@@ -59,7 +135,7 @@ class _PantallaPedidosState extends State<PantallaPedidos> {
 
   void _conectarSocket() {
     try {
-      _socket = io.io(api.servidor!, <String, dynamic>{
+      _socket = io.io(api.servidor, <String, dynamic>{
         'transports': ['websocket'],
         'autoConnect': true,
         'forceNew': true,
@@ -115,11 +191,9 @@ class _PantallaPedidosState extends State<PantallaPedidos> {
           _error = null;
         });
       }
-    } on SesionInvalida {
-      await api.cerrarSesion();
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => PantallaPin(api: api)), (_) => false);
+    } on _SesionInvalida {
+      await SessionService.cerrarKds();
+      _irALogin();
     } catch (_) {
       if (mounted) {
         setState(() => _error =
@@ -159,15 +233,22 @@ class _PantallaPedidosState extends State<PantallaPedidos> {
     }
   }
 
+  void _irALogin() {
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+  }
+
   void _menu(String opcion) async {
     if (opcion == 'pin') {
-      await api.cerrarSesion();
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => PantallaPin(api: api)), (_) => false);
+      await SessionService.cerrarKds();
+      _irALogin();
     } else if (opcion == 'qr') {
-      Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => PantallaConectar(api: api)), (_) => false);
+      await Navigator.of(context).pushNamed('/scanner');
+      if (!mounted) return;
+      _socket?.dispose();
+      await api.cargar();
+      _conectarSocket();
+      _cargar();
     }
   }
 
@@ -191,7 +272,7 @@ class _PantallaPedidosState extends State<PantallaPedidos> {
           PopupMenuButton<String>(
             onSelected: _menu,
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'pin', child: Text('Cerrar sesion (cambiar PIN)')),
+              PopupMenuItem(value: 'pin', child: Text('Cerrar sesión (cambiar PIN)')),
               PopupMenuItem(value: 'qr', child: Text('Cambiar PC (escanear QR)')),
             ],
           ),
