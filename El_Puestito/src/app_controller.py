@@ -46,6 +46,8 @@ class AppController(QObject):
         self.order_service = order_service
         self.inventory_repo = inventory_repo
         self.order_repo = order_repo
+        from src.database.repositories.expenses import expense_repo
+        self.expense_repo = expense_repo
         self.data_manager = LegacyDataManager(self)
         
         self.threadpool = QThreadPool()

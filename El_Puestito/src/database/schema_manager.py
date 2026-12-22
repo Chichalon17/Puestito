@@ -79,6 +79,20 @@ class SchemaManager:
         """)
 
         db_manager.execute("""
+        CREATE TABLE IF NOT EXISTS gastos (
+            id_gasto INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha TEXT NOT NULL,
+            categoria TEXT NOT NULL,
+            descripcion TEXT,
+            proveedor TEXT,
+            monto INTEGER NOT NULL DEFAULT 0,
+            metodo_pago TEXT DEFAULT 'efectivo',
+            creado TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        db_manager.execute("CREATE INDEX IF NOT EXISTS idx_gastos_fecha ON gastos (fecha);")
+
+        db_manager.execute("""
         CREATE TABLE IF NOT EXISTS inventario (
             id_inventario INTEGER PRIMARY KEY AUTOINCREMENT,
             nombre TEXT NOT NULL UNIQUE,

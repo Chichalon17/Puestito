@@ -188,6 +188,7 @@ class EmployeesTab(QWidget):
         self.employee_table.setColumnWidth(2, 200)
         
         self.employee_table.setAlternatingRowColors(True)
+        self.employee_table.verticalHeader().setVisible(False)
         self.employee_table.setShowGrid(False)
         self.employee_table.setStyleSheet("""
             QTableWidget { background: #1e1e24; alternate-background-color: #2a2a33; color: white; border-radius: 5px; border: 1px solid #444; selection-background-color: #1976d2; selection-color: white; }

@@ -11,6 +11,7 @@ from views.admin_tabs.payroll_tab import PayrollTab
 from views.admin_tabs.printer_tab import PrinterTab
 from views.admin_tabs.settings_tab import SettingsTab
 from views.admin_tabs.inventory_tab import InventoryTab
+from views.admin_tabs.expenses_tab import ExpensesTab
 
 from logger_setup import setup_logger
 logger = setup_logger()
@@ -65,6 +66,9 @@ class AdminPage(QWidget):
 
         self.tab_inventory = InventoryTab(self.app_controller)
         self.tab_widget.addTab(self.tab_inventory, "Inventario")
+
+        self.tab_expenses = ExpensesTab(self.app_controller)
+        self.tab_widget.addTab(self.tab_expenses, "Gastos")
 
     def emit_config_update(self, new_config):
         self.current_config = new_config

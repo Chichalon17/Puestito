@@ -335,3 +335,56 @@ QDialog {
 QTableView, QTableWidget, QListView, QListWidget, QTreeView {
     alternate-background-color: #2a2a33;
 }
+
+/* Pestañas del panel de administración en oscuro (antes salían blancas) */
+QTabWidget::pane {
+    background-color: #16171a;
+    border: 1px solid #2b2d33;
+    border-radius: 8px;
+    top: -1px;
+}
+QTabWidget > QWidget, QTabWidget QStackedWidget > QWidget {
+    background-color: #16171a;
+}
+QTabBar::tab {
+    background-color: #232429;
+    color: #b0b3b8;
+    padding: 8px 16px;
+    border: 1px solid #2b2d33;
+    border-bottom: none;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    margin-right: 2px;
+}
+QTabBar::tab:selected {
+    background-color: #16171a;
+    color: #ffffff;
+    font-weight: bold;
+    border-bottom: 2px solid #E67E22;
+}
+QTabBar::tab:hover:!selected {
+    background-color: #2e3036;
+    color: #ffffff;
+}
+QHeaderView::section:vertical {
+    background-color: #232429;
+    color: #9ca3af;
+    border: none;
+}
+QTableCornerButton::section {
+    background-color: #232429;
+    border: none;
+}
+QTableView {
+    background-color: #1b1c1f;
+    color: #e5e7eb;
+}
+QGroupBox {
+    color: #e5e7eb;
+}
+QDateEdit, QDoubleSpinBox, QSpinBox, QComboBox, QLineEdit, QTextEdit {
+    selection-background-color: #E67E22;
+}
+QTabWidget QLabel, QTabWidget QCheckBox, QTabWidget QRadioButton, QTabWidget QGroupBox {
+    color: #e5e7eb;
+}
