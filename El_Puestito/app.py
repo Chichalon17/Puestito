@@ -62,6 +62,25 @@ try:
 
     if __name__ == "__main__":
         app = QApplication(sys.argv)
+
+        # Si algun boton falla, se muestra el error y el programa sigue abierto
+        # (sin esto PyQt cierra todo el programa de golpe).
+        def _error_no_controlado(tipo, valor, tb):
+            import traceback
+            texto = "".join(traceback.format_exception(tipo, valor, tb))
+            try:
+                from logger_setup import setup_logger
+                setup_logger().error("Error no controlado:\n" + texto)
+            except Exception:
+                pass
+            try:
+                from PyQt6.QtWidgets import QMessageBox
+                QMessageBox.warning(None, "El Puestito",
+                                    f"Ocurrió un error, pero el programa sigue abierto.\n\n{valor}")
+            except Exception:
+                pass
+
+        sys.excepthook = _error_no_controlado
         icono_path = get_asset_path("logo.ico")
         app.setWindowIcon(QIcon(icono_path))
         window = MainWindow()

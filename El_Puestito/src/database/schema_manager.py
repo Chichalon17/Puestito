@@ -135,6 +135,12 @@ class SchemaManager:
                 logger.info("Migracion de esquema: Agregando columna precio_michelada en menu_items")
                 db_manager.execute("ALTER TABLE menu_items ADD COLUMN precio_michelada INTEGER DEFAULT 0;")
 
+            cursor.execute("PRAGMA table_info(menu_items)")
+            columns_menu = [info[1] for info in cursor.fetchall()]
+            if 'eliminado' not in columns_menu:
+                logger.info("Migracion de esquema: Agregando eliminado en menu_items.")
+                db_manager.execute("ALTER TABLE menu_items ADD COLUMN eliminado INTEGER DEFAULT 0;")
+
             cursor.execute("PRAGMA table_info(orden_detalle)")
             columns_det = [info[1] for info in cursor.fetchall()]
             

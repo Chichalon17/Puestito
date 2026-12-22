@@ -122,7 +122,7 @@ class ComboBuilderTab(QWidget):
 
     def refresh_source_list(self):
         self.source_list.clear()
-        items = self.app_controller.data_manager.fetchall("SELECT id_item, nombre FROM menu_items WHERE disponible=1")
+        items = self.app_controller.data_manager.fetchall("SELECT id_item, nombre FROM menu_items WHERE disponible=1 AND COALESCE(eliminado, 0)=0")
         for item in items:
             if "COMBO" not in item['id_item']: 
                 from PyQt6.QtWidgets import QListWidgetItem

@@ -1,12 +1,17 @@
+import sqlite3
 from src.database.connection import db_manager
 from logger_setup import setup_logger
 
 logger = setup_logger()
 
+CATEGORIA_ELIMINADOS = "__eliminados__"
+
+
 class MenuRepository:
     def get_menu_with_categories(self):
-        categorias = db_manager.fetchall("SELECT * FROM menu_categorias ORDER BY nombre;")
-        items = db_manager.fetchall("SELECT * FROM menu_items;")
+        categorias = db_manager.fetchall(
+            "SELECT * FROM menu_categorias WHERE nombre != ? ORDER BY nombre;", (CATEGORIA_ELIMINADOS,))
+        items = db_manager.fetchall("SELECT * FROM menu_items WHERE COALESCE(eliminado, 0) = 0;")
         
         menu_completo = {"categorias": []}
         items_por_categoria = {}
@@ -52,7 +57,8 @@ class MenuRepository:
         return id_item
 
     def get_available_menu_items(self):
-        rows = db_manager.fetchall("SELECT id_item FROM menu_items WHERE disponible = 1;")
+        rows = db_manager.fetchall(
+            "SELECT id_item FROM menu_items WHERE disponible = 1 AND COALESCE(eliminado, 0) = 0;")
         return {row['id_item'] for row in rows}
 
     def update_menu_item_availability(self, item_id, is_available):
@@ -71,5 +77,41 @@ class MenuRepository:
         """
         rows = db_manager.fetchall(query, tuple(item_ids))
         return {row['id_item']: row['destino'] for row in rows}
+
+    # ---------------- Eliminar sin romper el historial de ventas ----------------
+    def _categoria_eliminados(self):
+        db_manager.execute(
+            "INSERT OR IGNORE INTO menu_categorias (nombre, destino) VALUES (?, 'cocina');",
+            (CATEGORIA_ELIMINADOS,))
+        return db_manager.fetchone(
+            "SELECT id_categoria FROM menu_categorias WHERE nombre = ?;", (CATEGORIA_ELIMINADOS,))['id_categoria']
+
+    def eliminar_item(self, item_id):
+        """Borra el platillo. Si ya se vendio alguna vez, lo oculta en lugar de borrarlo
+        (asi los reportes viejos siguen mostrando su nombre). Devuelve 'borrado' u 'oculto'."""
+        db_manager.execute("UPDATE inventario SET id_menu_vinculado = NULL WHERE id_menu_vinculado = ?;", (item_id,))
+        vendido = db_manager.fetchone("SELECT 1 AS x FROM orden_detalle WHERE id_item_menu = ? LIMIT 1;", (item_id,))
+        if not vendido:
+            try:
+                db_manager.execute("DELETE FROM menu_items WHERE id_item = ?;", (item_id,))
+                return "borrado"
+            except sqlite3.IntegrityError:
+                pass
+        db_manager.execute(
+            "UPDATE menu_items SET eliminado = 1, disponible = 0, id_categoria = ? WHERE id_item = ?;",
+            (self._categoria_eliminados(), item_id))
+        logger.info(f"Platillo {item_id} oculto (tiene ventas registradas).")
+        return "oculto"
+
+    def eliminar_categoria(self, nombre):
+        cat = db_manager.fetchone("SELECT id_categoria FROM menu_categorias WHERE nombre = ?;", (nombre,))
+        if not cat:
+            return False
+        items = db_manager.fetchall("SELECT id_item FROM menu_items WHERE id_categoria = ?;", (cat['id_categoria'],))
+        for it in items:
+            self.eliminar_item(it['id_item'])
+        db_manager.execute("DELETE FROM menu_categorias WHERE id_categoria = ?;", (cat['id_categoria'],))
+        return True
+
 
 menu_repo = MenuRepository()

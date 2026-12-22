@@ -245,7 +245,7 @@ class MenuTab(QWidget):
                 QMessageBox.critical(self, "Error", f"Error al crear categoria: {e}")
 
     def agregar_platillo(self):
-        cats = self.app_controller.data_manager.fetchall("SELECT * FROM menu_categorias")
+        cats = self.app_controller.data_manager.fetchall("SELECT * FROM menu_categorias WHERE nombre != '__eliminados__'")
         if not cats:
             QMessageBox.warning(self, "Aviso", "Primero debes crear una categoria.")
             return
@@ -292,7 +292,7 @@ class MenuTab(QWidget):
         # La BD guarda centavos (C$30 = 3000); el formulario trabaja en cordobas
         item_data_dict['precio'] = (item_data_dict.get('precio') or 0) / 100.0
         item_data_dict['precio_michelada'] = (item_data_dict.get('precio_michelada') or 0) / 100.0
-        cats = self.app_controller.data_manager.fetchall("SELECT * FROM menu_categorias")
+        cats = self.app_controller.data_manager.fetchall("SELECT * FROM menu_categorias WHERE nombre != '__eliminados__'")
         dialog = MenuItemFormDialog(self, item_data=item_data_dict, categories=cats)
         if dialog.exec():
             new_data = dialog.get_data()
@@ -330,19 +330,28 @@ class MenuTab(QWidget):
                 pass 
             confirm = QMessageBox.question(self, "Eliminar Platillo", f"¿Eliminar permanentemente '{nombre_mostrar}'?\nEsto no afectara reportes pasados.", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if confirm == QMessageBox.StandardButton.Yes:
-                self.app_controller.data_manager.execute("DELETE FROM menu_items WHERE id_item = ?", (item_id,))
+                try:
+                    from src.database.repositories.menu import menu_repo
+                    menu_repo.eliminar_item(item_id)
+                except Exception as e:
+                    logger.error(f"No se pudo eliminar el platillo {item_id}: {e}")
+                    QMessageBox.critical(self, "Eliminar Platillo", f"No se pudo eliminar:\n{e}")
+                    return
                 self.load_menu_data()
                 self.app_controller.notify_server_config_change()
         elif item.data(0, Qt.ItemDataRole.UserRole) == "categoria":
             cat_name = item.text(0)
             confirm = QMessageBox.warning(self, "Eliminar Categoria", f"¿Eliminar la categoria '{cat_name}'?\n\nCUIDADO Esto eliminara TODOS los platillos dentro de ella.", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if confirm == QMessageBox.StandardButton.Yes:
-                cat = self.app_controller.data_manager.fetchone("SELECT id_categoria FROM menu_categorias WHERE nombre = ?", (cat_name,))
-                if cat:
-                    self.app_controller.data_manager.execute("DELETE FROM menu_items WHERE id_categoria = ?", (cat['id_categoria'],))
-                    self.app_controller.data_manager.execute("DELETE FROM menu_categorias WHERE id_categoria = ?", (cat['id_categoria'],))
-                    self.load_menu_data()
-                    self.app_controller.notify_server_config_change()
+                try:
+                    from src.database.repositories.menu import menu_repo
+                    menu_repo.eliminar_categoria(cat_name)
+                except Exception as e:
+                    logger.error(f"No se pudo eliminar la categoria {cat_name}: {e}")
+                    QMessageBox.critical(self, "Eliminar Categoria", f"No se pudo eliminar:\n{e}")
+                    return
+                self.load_menu_data()
+                self.app_controller.notify_server_config_change()
 
     def save_menu_data(self):
         updates_to_make = []
