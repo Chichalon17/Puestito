@@ -1,7 +1,9 @@
 """Ventana de cobro: efectivo o tarjeta (mismo precio, sin comisión) y banco de la tarjeta."""
+import re
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QButtonGroup, QFrame
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QButtonGroup, QFrame, QLineEdit
 )
+from PyQt6.QtGui import QDoubleValidator
 from PyQt6.QtCore import Qt
 
 ESTILO = """
@@ -21,6 +23,11 @@ QComboBox {
     background-color: #2b2b2b; color: #ffffff; border: 1px solid #555;
     border-radius: 6px; padding: 8px; font-size: 15px;
 }
+QLineEdit {
+    background-color: #2b2b2b; color: #ffffff; border: 1px solid #555;
+    border-radius: 6px; padding: 8px; font-size: 18px;
+}
+QLabel#cambio { font-size: 18px; font-weight: bold; color: #2ecc71; }
 QComboBox QAbstractItemView { background-color: #2b2b2b; color: #ffffff; selection-background-color: #f76606; }
 QPushButton#cobrar {
     background-color: #f76606; color: white; border: none; border-radius: 8px;
@@ -45,6 +52,11 @@ class PaymentDialog(QDialog):
         self.setStyleSheet(ESTILO)
         self.metodo = "efectivo"
         self.banco = None
+        self.recibido = None
+        try:
+            self.total = float(re.sub(r"[^0-9.]", "", total_texto.replace(",", "")) or 0)
+        except ValueError:
+            self.total = 0.0
         self.bancos = [b for b in (bancos or []) if str(b).strip()]
 
         layout = QVBoxLayout(self)
@@ -80,6 +92,23 @@ class PaymentDialog(QDialog):
         nota.setObjectName("nota")
         nota.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(nota)
+
+        # Efectivo: cuanto entrega el cliente (opcional) para calcular el cambio
+        self.panel_efectivo = QFrame()
+        ef_layout = QHBoxLayout(self.panel_efectivo)
+        ef_layout.setContentsMargins(0, 0, 0, 0)
+        ef_layout.addWidget(QLabel("Recibido C$:"))
+        self.input_recibido = QLineEdit()
+        self.input_recibido.setPlaceholderText(f"{self.total:,.2f}")
+        validador = QDoubleValidator(0.0, 10_000_000.0, 2, self)
+        validador.setNotation(QDoubleValidator.Notation.StandardNotation)
+        self.input_recibido.setValidator(validador)
+        self.input_recibido.textChanged.connect(lambda *_: self._actualizar())
+        ef_layout.addWidget(self.input_recibido, 1)
+        self.lbl_cambio = QLabel("Cambio: C$0.00")
+        self.lbl_cambio.setObjectName("cambio")
+        ef_layout.addWidget(self.lbl_cambio)
+        layout.addWidget(self.panel_efectivo)
 
         # Banco (solo con tarjeta, como registro)
         self.panel_banco = QFrame()
@@ -120,12 +149,35 @@ class PaymentDialog(QDialog):
         self.combo_banco.currentIndexChanged.connect(lambda *_: self._actualizar())
         self._actualizar()
 
+    def _monto_recibido(self):
+        texto = self.input_recibido.text().strip().replace(",", "")
+        if not texto:
+            return None
+        try:
+            return float(texto)
+        except ValueError:
+            return None
+
     def _actualizar(self):
         es_tarjeta = self.btn_tarjeta.isChecked()
         self.panel_banco.setVisible(es_tarjeta)
+        self.panel_efectivo.setVisible(not es_tarjeta)
         # Con bancos registrados, la tarjeta exige elegir uno
         falta_banco = es_tarjeta and bool(self.bancos) and self.combo_banco.currentData() is None
-        self.btn_cobrar.setEnabled(not falta_banco)
+        falta_dinero = False
+        if not es_tarjeta:
+            recibido = self._monto_recibido()
+            if recibido is None:
+                self.lbl_cambio.setText("Cambio: C$0.00")
+                self.lbl_cambio.setStyleSheet("")
+            elif recibido + 0.001 < self.total:
+                falta_dinero = True
+                self.lbl_cambio.setText(f"Faltan C${self.total - recibido:,.2f}")
+                self.lbl_cambio.setStyleSheet("color: #ff5252;")
+            else:
+                self.lbl_cambio.setText(f"Cambio: C${recibido - self.total:,.2f}")
+                self.lbl_cambio.setStyleSheet("")
+        self.btn_cobrar.setEnabled(not falta_banco and not falta_dinero)
         self.adjustSize()
 
     def _aceptar(self):
@@ -135,4 +187,6 @@ class PaymentDialog(QDialog):
         else:
             self.metodo = "efectivo"
             self.banco = None
+            recibido = self._monto_recibido()
+            self.recibido = self.total if recibido is None else recibido
         self.accept()

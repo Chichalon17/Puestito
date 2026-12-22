@@ -130,117 +130,20 @@ class PrinterService:
     def print_receipt(self, order_data, is_proforma=False):
         if not self.printer and not self.connect():
             return False
-            
-        config = self.config_manager.get_config()
-        printer_settings = config.get("printer_settings", {})
-        header_text = printer_settings.get("header", "EL PUESTITO\nTicket de Venta")
-        footer_text = printer_settings.get("footer", "Gracias por su compra!")
-            
-        try:
-            self.printer.set(align='center', bold=True)
-            for line in header_text.split('\n'):
-                if line.strip():
-                    self.printer.text(line.strip()[:32].center(32) + "\n")
-            
-            self.printer.set(align='center', bold=False)
-            self.printer.text("-" * 32 + "\n")
-            
-            if is_proforma:
-                self.printer.text("PROFORMA / PRE-CUENTA".center(32) + "\n")
-            else:
-                self.printer.text("TICKET DE VENTA PAGADO".center(32) + "\n")
-                
-            self.printer.text("-" * 32 + "\n")
-            
-            self.printer.set(align='left', bold=False)
-            now = datetime.datetime.now()
-            date_str = now.strftime("%d/%m/%Y %H:%M")
-            self.printer.text(self._align_line("Fecha:", date_str) + "\n")
-            self.printer.text("-" * 32 + "\n")
-            
-            mesa_key = str(order_data.get('mesa_key', ''))
-            if mesa_key:
-                self.printer.set(align='left', bold=True)
-                if '-' in mesa_key:
-                    parts = mesa_key.split('-')
-                    mesa_base = parts[0]
-                    nombre_subcuenta = "-".join(parts[1:])
-                    self.printer.text(f"Mesa: {mesa_base}\n")
-                    self.printer.text(f"Sub-cuenta: {nombre_subcuenta}\n")
-                elif '+' in mesa_key:
-                    self.printer.text(f"Mesa(s): {mesa_key}\n")
-                    self.printer.text("Cuenta Principal\n")
-                else:
-                    self.printer.text(f"Mesa: {mesa_key}\n")
-                    self.printer.text("Cuenta Principal\n")
 
-                meseros = order_data.get('meseros') or []
-                if meseros:
-                    self.printer.set(align='left', bold=False)
-                    self.printer.text(f"Atendio: {', '.join(meseros)}"[:64] + "\n")
-                
-                self.printer.text("-" * 32 + "\n")
-                self.printer.set(align='left', bold=False)
-            
-            self.printer.set(align='left', bold=False)
-            total = float(order_data.get('total', 0))
-            
-            for item in order_data.get("items", []):
-                qty = item.get('qty', item.get('cantidad', 1))
-                name_base = item.get('name', item.get('nombre', ''))
-                
-                if item.get('nombre_cerveza'):
-                    name_base = f"{name_base} ({item['nombre_cerveza']})"
-                
-                name = name_base[:20]
-                price = float(item.get('price', item.get('precio_unitario', 0)))
-                subtotal_item = qty * price
-                
-                left_part = f"{qty}x {name}"
-                right_part = f"C$ {subtotal_item:.2f}"
-                self.printer.text(self._align_line(left_part, right_part) + "\n")
-            
-            self.printer.text("-" * 32 + "\n")
-            
-            if is_proforma:
-                self.printer.text(self._align_line("SUBTOTAL:", f"C$ {total:.2f}") + "\n")
-                
-                tips_active = []
-                if printer_settings.get("tip1_enabled", True): 
-                    tips_active.append(printer_settings.get("tip1_percent", 10))
-                if printer_settings.get("tip2_enabled", True): 
-                    tips_active.append(printer_settings.get("tip2_percent", 15))
-                if printer_settings.get("tip3_enabled", False): 
-                    tips_active.append(printer_settings.get("tip3_percent", 20))
-                
-                if tips_active:
-                    self.printer.text("\n")
-                
-                for tip_percent in tips_active:
-                    tip_amt = total * (tip_percent / 100.0)
-                    total_with_tip = total + tip_amt
-                    self.printer.text(self._align_line(f"PROPINA SUGERIDA ({tip_percent}%):", f"C$ {tip_amt:.2f}") + "\n")
-                    self.printer.text(self._align_line(f"TOTAL CON {tip_percent}%:", f"C$ {total_with_tip:.2f}") + "\n")
-                    self.printer.text("\n")
-                    
-                self.printer.text(self._align_line("TOTAL A PAGAR:", f"C$ {total:.2f}") + "\n")
-            else:
-                self.printer.text(self._align_line("TOTAL:", f"C$ {total:.2f}") + "\n")
-                metodo = order_data.get('metodo_pago')
-                if metodo:
-                    self.printer.set(align='left', bold=False)
-                    forma = "Tarjeta" if metodo == "tarjeta" else "Efectivo"
-                    banco = order_data.get('banco')
-                    if metodo == "tarjeta" and banco:
-                        forma = f"Tarjeta - {banco}"
-                    self.printer.text(f"Pago: {forma}"[:32] + "\n")
-            
-            self.printer.set(align='center', bold=False)
-            self.printer.text("-" * 32 + "\n")
-            for line in footer_text.split('\n'):
-                if line.strip():
-                    self.printer.text(line.strip()[:32].center(32) + "\n")
-            
+        from src.services.ticket_layout import construir_ticket
+        ajustes = self._ajustes()
+        try:
+            for linea in construir_ticket(order_data, ajustes, is_proforma):
+                if "barcode" in linea:
+                    self._imprimir_codigo(linea["barcode"])
+                    continue
+                grande = bool(linea.get("g"))
+                self.printer.set(align=linea.get("a", "left"), bold=bool(linea.get("b")),
+                                 double_width=grande, double_height=grande, normal_textsize=not grande)
+                self.printer.text(linea["t"] + "\n")
+            self.printer.set(align="left", bold=False, normal_textsize=True)
+            self.printer.text("\n")
             self.printer.cut()
             self._terminar_trabajo()
             return True
@@ -249,6 +152,17 @@ class PrinterService:
             self.last_error = str(e) or type(e).__name__
             self._cerrar()
             return False
+
+    def _imprimir_codigo(self, codigo):
+        """Codigo de barras con el ID de venta; si la impresora no lo soporta, solo el texto."""
+        self.printer.set(align="center", bold=False, normal_textsize=True)
+        self.printer.text("\n")
+        try:
+            self.printer.barcode(codigo.upper(), "CODE39", height=60, width=2, pos="BELOW",
+                                 align_ct=True, check=False)
+        except Exception as e:
+            logger.warning(f"La impresora no imprimio el codigo de barras: {e}")
+            self.printer.text(codigo + "\n")
 
     def open_cash_drawer(self):
         if not self.printer and not self.connect():

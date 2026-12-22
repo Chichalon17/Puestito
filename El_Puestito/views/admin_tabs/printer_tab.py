@@ -129,6 +129,15 @@ class PrinterTab(QWidget):
 
         settings_layout.addRow(lbl_interface, self.combo_interface)
         settings_layout.addRow(lbl_device, self.interface_stack)
+
+        self.combo_ancho = QComboBox()
+        self.combo_ancho.addItem("58 mm (32 caracteres)", 32)
+        self.combo_ancho.addItem("80 mm (48 caracteres)", 48)
+        self.combo_ancho.setStyleSheet("padding: 5px; background-color: #2b2b2b; color: white; border-radius: 4px;")
+        self.combo_ancho.currentIndexChanged.connect(lambda *_: self.update_preview())
+        lbl_ancho = QLabel("Ancho de papel:")
+        lbl_ancho.setStyleSheet("font-weight: bold;")
+        settings_layout.addRow(lbl_ancho, self.combo_ancho)
         
         line = QWidget()
         line.setFixedHeight(1)
@@ -342,8 +351,11 @@ class PrinterTab(QWidget):
         
         self.ip_input.setText(printer_conf.get("printer_ip", "192.168.1.100"))
         
-        self.header_input.setText(printer_conf.get("header", "EL PUESTITO\nTicket de Venta"))
-        self.footer_input.setText(printer_conf.get("footer", "Gracias por su compra!"))
+        from src.services.ticket_layout import encabezado, pie
+        self.header_input.setText(encabezado(printer_conf))
+        self.footer_input.setText(pie(printer_conf))
+        idx = self.combo_ancho.findData(48 if int(printer_conf.get("ancho_papel", 32) or 32) >= 48 else 32)
+        self.combo_ancho.setCurrentIndex(max(0, idx))
         self.chk_proforma.setChecked(printer_conf.get("enable_proforma", True))
         
         self.chk_tip1.setChecked(printer_conf.get("tip1_enabled", True))
@@ -361,72 +373,55 @@ class PrinterTab(QWidget):
             spaces = 1
         return f"{left_str}{' ' * spaces}{right_str}"
 
-    def _format_receipt(self, header, footer, is_proforma):
-        lines = []
-        
-        for h_line in header.split('\n'):
-            if h_line.strip():
-                lines.append(h_line.strip()[:32].center(32))
-                
-        lines.append("-" * 32)
-        
-        if is_proforma:
-            lines.append("PROFORMA / PRE-CUENTA".center(32))
-        else:
-            lines.append("TICKET DE VENTA PAGADO".center(32))
-            
-        lines.append("-" * 32)
-        
-        now = datetime.datetime.now()
-        date_str = now.strftime("%d/%m/%Y %H:%M")
-        lines.append(self._align_line("Fecha:", date_str))
-        lines.append("-" * 32)
-        
-        lines.append(self._align_line("1x Hamb. Sencilla", "C$ 150.00"))
-        lines.append(self._align_line("1x Michelada (Corona)", "C$ 190.00"))
-        lines.append("-" * 32)
-        
-        subtotal = 340.00
-        
-        if is_proforma:
-            lines.append(self._align_line("SUBTOTAL:", f"C$ {subtotal:.2f}"))
-            
-            tips_active = []
-            if self.chk_tip1.isChecked(): tips_active.append(self.spin_tip1.value())
-            if self.chk_tip2.isChecked(): tips_active.append(self.spin_tip2.value())
-            if self.chk_tip3.isChecked(): tips_active.append(self.spin_tip3.value())
-            
-            if tips_active:
-                lines.append("")
-            
-            for tip_percent in tips_active:
-                tip_amt = subtotal * (tip_percent / 100.0)
-                total_with_tip = subtotal + tip_amt
-                lines.append(self._align_line(f"PROPINA SUGERIDA ({tip_percent}%):", f"C$ {tip_amt:.2f}"))
-                lines.append(self._align_line(f"TOTAL CON {tip_percent}%:", f"C$ {total_with_tip:.2f}"))
-                lines.append("")
-                
-            lines.append(self._align_line("TOTAL A PAGAR:", f"C$ {subtotal:.2f}"))
-        else:
-            lines.append(self._align_line("TOTAL:", f"C$ {subtotal:.2f}"))
-            
-        lines.append("-" * 32)
-        
-        for f_line in footer.split('\n'):
-            if f_line.strip():
-                lines.append(f_line.strip()[:32].center(32))
-                
-        return "\n".join(lines)
+    def _ajustes_actuales(self):
+        return {
+            "header": self.header_input.toPlainText(),
+            "footer": self.footer_input.toPlainText(),
+            "ancho_papel": self.combo_ancho.currentData() if hasattr(self, "combo_ancho") else 32,
+            "tip1_enabled": self.chk_tip1.isChecked(), "tip1_percent": self.spin_tip1.value(),
+            "tip2_enabled": self.chk_tip2.isChecked(), "tip2_percent": self.spin_tip2.value(),
+            "tip3_enabled": self.chk_tip3.isChecked(), "tip3_percent": self.spin_tip3.value(),
+        }
+
+    def _html_ticket(self, lineas, ancho):
+        import html
+        partes = []
+        for l in lineas:
+            if "barcode" in l:
+                partes.append("<div style='text-align:center; font-size:22px; letter-spacing:-2px;'>"
+                              "▌▌ ▌▌▌ ▌ ▌▌▌▌ ▌▌ ▌▌▌ ▌ ▌▌</div>")
+                partes.append(f"<div style='text-align:center;'>{html.escape(l['barcode'])}</div>")
+                continue
+            alinear = {"center": "center", "right": "right"}.get(l.get("a"), "left")
+            estilo = f"text-align:{alinear}; white-space:pre;"
+            if l.get("b"):
+                estilo += " font-weight:bold;"
+            if l.get("g"):
+                estilo += " font-size:19px;"
+            texto = html.escape(l["t"]) if l["t"] else "&nbsp;"
+            partes.append(f"<div style='{estilo}'>{texto}</div>")
+        return ("<div style=\"font-family:'Courier New',monospace; font-size:12px; color:#000;\">"
+                + "".join(partes) + "</div>")
 
     def update_preview(self):
-        header = self.header_input.toPlainText()
-        footer = self.footer_input.toPlainText()
-        
-        proforma_text = self._format_receipt(header, footer, is_proforma=True)
-        self.preview_proforma.setPlainText(proforma_text)
-
-        final_text = self._format_receipt(header, footer, is_proforma=False)
-        self.preview_final.setPlainText(final_text)
+        if not hasattr(self, "preview_final"):
+            return
+        from src.services.ticket_layout import construir_ticket
+        ajustes = self._ajustes_actuales()
+        ancho = 48 if ajustes["ancho_papel"] == 48 else 32
+        ejemplo = {
+            "id_venta": 9436, "mesa_key": "4", "meseros": ["Rossmery J"], "total": 1125.0,
+            "metodo_pago": "efectivo", "recibido": 1200.0,
+            "items": [
+                {"nombre": "Nacho pijudo", "cantidad": 1, "precio_unitario": 210.0},
+                {"nombre": "Salchipapa con flow", "cantidad": 1, "precio_unitario": 200.0},
+                {"nombre": "Alitas de 16", "cantidad": 1, "precio_unitario": 715.0},
+            ],
+        }
+        ancho_px = 330 if ancho == 32 else 450
+        for vista, proforma in ((self.preview_proforma, True), (self.preview_final, False)):
+            vista.setFixedSize(ancho_px, 560)
+            vista.setHtml(self._html_ticket(construir_ticket(ejemplo, ajustes, proforma), ancho))
 
     def save_settings(self, mostrar_mensaje=True):
         if "printer_settings" not in self.config:
@@ -448,6 +443,7 @@ class PrinterTab(QWidget):
             self.config["printer_settings"]["windows_printer_name"] = self.combo_windows_printers.currentData() or ""
             
         self.config["printer_settings"]["header"] = self.header_input.toPlainText()
+        self.config["printer_settings"]["ancho_papel"] = self.combo_ancho.currentData()
         self.config["printer_settings"]["footer"] = self.footer_input.toPlainText()
         self.config["printer_settings"]["enable_proforma"] = self.chk_proforma.isChecked()
         

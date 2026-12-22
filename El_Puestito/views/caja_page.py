@@ -342,6 +342,7 @@ class CajaPage(QWidget):
         
         return {
             'mesa_key': mesa_key,
+            'id_venta': orden.get('id_orden_db'),
             'items': items,
             'total': total,
             'meseros': orden.get('meseros') or []
@@ -389,6 +390,8 @@ class CajaPage(QWidget):
         
         if dialogo.exec():
             order_data = self._preparar_datos_orden(mesa_key)
+            if order_data is not None and dialogo.recibido is not None:
+                order_data['recibido'] = dialogo.recibido
             exito = self.app_controller.cobrar_cuenta(mesa_key, order_data, dialogo.metodo, dialogo.banco)
             
             if exito:
