@@ -46,4 +46,5 @@ probar Meseros_Puestito.apk com.example.pos_waiter_app "Meseros-sin-internet"
 con_internet
 probar Meseros_Puestito.apk com.example.pos_waiter_app "Meseros"
 probar Asistencia_Puestito.apk com.example.control_asistencia "Asistencia"
+probar Barra_Puestito.apk com.elpuestito.barra "Barra"
 exit $fallo

@@ -331,3 +331,7 @@ QDialog {
 #blue_button:pressed {
     background-color: #1F618D; /* Azul oscuro al presionar */
 }
+/* Filas alternas legibles (antes salian blancas con letra blanca) */
+QTableView, QTableWidget, QListView, QListWidget, QTreeView {
+    alternate-background-color: #2a2a33;
+}

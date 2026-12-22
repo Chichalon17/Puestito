@@ -69,7 +69,7 @@ class ComboBuilderTab(QWidget):
         self.target_list.setAlternatingRowColors(True)
         self.target_list.setShowGrid(False)
         self.target_list.setStyleSheet("""
-            QTableWidget { background: #1e1e24; color: white; border-radius: 5px; border: 1px solid #444; }
+            QTableWidget { background: #1e1e24; alternate-background-color: #2a2a33; color: white; border-radius: 5px; border: 1px solid #444; selection-background-color: #1976d2; selection-color: white; }
             QTableWidget::item { padding: 5px; }
             QHeaderView::section { background-color: #2b2b2b; color: white; padding: 5px; border: none; font-weight: bold; }
         """)

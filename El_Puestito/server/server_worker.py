@@ -57,6 +57,11 @@ class ServerWorker(QObject):
             
             if api_key and api_key == self.API_KEY:
                 logger.info("Cliente movil conectado via API KEY")
+                # App de barra/cocina: se une a su sala para recibir los pedidos al instante
+                kds = request.args.get('kds')
+                if kds in ('cocina', 'barra'):
+                    join_room(kds)
+                    logger.info(f"App movil unida a sala: {kds}")
                 return True
                 
             destino = session.get('kds_access')

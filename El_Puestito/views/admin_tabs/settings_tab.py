@@ -111,7 +111,7 @@ class SettingsTab(QWidget):
         self.pay_table.setAlternatingRowColors(True)
         self.pay_table.setShowGrid(False)
         self.pay_table.setStyleSheet("""
-            QTableWidget { background: #1e1e24; color: white; border-radius: 5px; border: 1px solid #444; }
+            QTableWidget { background: #1e1e24; alternate-background-color: #2a2a33; color: white; border-radius: 5px; border: 1px solid #444; selection-background-color: #1976d2; selection-color: white; }
             QHeaderView::section { background-color: #2b2b2b; color: white; padding: 5px; border: none; font-weight: bold; }
             QTableWidget::item { padding: 5px; }
         """)
