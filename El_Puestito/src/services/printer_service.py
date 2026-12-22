@@ -55,9 +55,19 @@ class PrinterService:
             self._backend_cargado = True
         return self._backend
 
+    def _cerrar(self):
+        """Libera la impresora. Antes la conexion USB quedaba abierta despues del primer
+        ticket y los siguientes fallaban con 'Access denied' (la impresora seguia ocupada)."""
+        if self.printer is not None:
+            try:
+                self.printer.close()
+            except Exception as e:
+                logger.warning(f"No se pudo cerrar la conexion con la impresora: {e}")
+        self.printer = None
+
     def invalidate_cache(self):
         logger.info("Invalidando conexion activa con la impresora por cambio de configuracion")
-        self.printer = None
+        self._cerrar()
 
     def _ajustes(self):
         """Ajustes de la impresora. Antes se leian del nivel principal de config.json, pero la
@@ -72,12 +82,10 @@ class PrinterService:
         return str(self._ajustes().get("printer_interface", "WINDOWS")).upper()
 
     def _terminar_trabajo(self):
-        """Con la impresora de Windows el ticket se envia al cerrar el trabajo de impresion."""
-        if self._interfaz() == "WINDOWS" and self.printer is not None:
-            try:
-                self.printer.close()
-            finally:
-                self.printer = None
+        """Se cierra la conexion despues de cada ticket o apertura de cajon:
+        - Windows: el ticket se envia a la impresora al cerrar el trabajo.
+        - USB / red: libera la impresora para el siguiente ticket."""
+        self._cerrar()
 
     def connect(self):
         config = self._ajustes()
@@ -239,11 +247,7 @@ class PrinterService:
         except Exception as e:
             logger.error("Fallo al imprimir ticket: %s", str(e))
             self.last_error = str(e) or type(e).__name__
-            try:
-                self._terminar_trabajo()
-            except Exception:
-                pass
-            self.printer = None
+            self._cerrar()
             return False
 
     def open_cash_drawer(self):
@@ -257,7 +261,7 @@ class PrinterService:
         except Exception as e:
             logger.error("Fallo al abrir cajon: %s", str(e))
             self.last_error = str(e) or type(e).__name__
-            self.printer = None
+            self._cerrar()
             return False
 
 
