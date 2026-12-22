@@ -152,10 +152,6 @@ jobs:
           pattern: apk-*
           path: apks
           merge-multiple: true
-      - name: Version anterior para comparar (temporal)
-        run: |
-          mkdir -p old
-          curl -fsSL -o old/Meseros_Puestito.apk https://github.com/${{ github.repository }}/releases/download/v1.5/Meseros_Puestito.apk || rm -rf old
       - name: Habilitar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
