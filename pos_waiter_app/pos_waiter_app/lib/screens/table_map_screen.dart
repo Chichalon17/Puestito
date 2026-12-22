@@ -28,8 +28,8 @@ class _TableMapScreenState extends State<TableMapScreen> {
   void initState() {
     super.initState();
     _loadPreferences();
-    _verificarSesion();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _verificarSesion();
       _loadConfigAndInit();
       
       final socketService = Provider.of<SocketService>(context, listen: false);

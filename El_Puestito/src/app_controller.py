@@ -143,15 +143,18 @@ class AppController(QObject):
             logger.error(f"Error CRITICO al guardar orden: {e}")
             self.error_ocurrido.emit(f"No se guardo la orden:\n{e}")
 
-    def cobrar_cuenta(self, mesa_key, order_data=None):
-        logger.info(f"[Controller] Cobrando mesa {mesa_key}...")
+    def cobrar_cuenta(self, mesa_key, order_data=None, metodo_pago="efectivo", banco=None):
+        logger.info(f"[Controller] Cobrando mesa {mesa_key} ({metodo_pago}{' - ' + banco if banco else ''})...")
         try:
-            orden_cerrada = self.order_service.complete_order(mesa_key)
+            orden_cerrada = self.order_service.complete_order(mesa_key, metodo_pago, banco)
             if orden_cerrada:
                 logger.info(f"Mesa {mesa_key} cerrada en BD.")
                 
                 # Async I/O for printer
-                worker = Worker(self._tarea_impresion_cierre, order_data)
+                if order_data is not None:
+                    order_data['metodo_pago'] = metodo_pago
+                    order_data['banco'] = banco
+                worker = Worker(self._tarea_impresion_cierre, order_data, metodo_pago)
                 self.threadpool.start(worker)
                 
                 self.ordenes_actualizadas.emit()
@@ -163,8 +166,10 @@ class AppController(QObject):
             logger.error(f"Error al cobrar cuenta: {e}")
             return False
 
-    def _tarea_impresion_cierre(self, order_data):
-        self.printer_service.open_cash_drawer()
+    def _tarea_impresion_cierre(self, order_data, metodo_pago="efectivo"):
+        # El cajon solo se abre cuando entra efectivo
+        if metodo_pago != "tarjeta":
+            self.printer_service.open_cash_drawer()
         if order_data:
             self.printer_service.print_receipt(order_data)
 

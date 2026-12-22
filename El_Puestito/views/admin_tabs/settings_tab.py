@@ -137,6 +137,33 @@ class SettingsTab(QWidget):
         payroll_group.setLayout(pay_layout)
         left_column.addWidget(payroll_group)
 
+        # Bancos: solo para registrar con que banco pago el cliente con tarjeta (sin comision)
+        bancos_group = QGroupBox("Bancos (pagos con tarjeta)")
+        bancos_group.setStyleSheet(groupbox_style)
+        bancos_layout = QVBoxLayout()
+        bancos_layout.addWidget(QLabel("<i>Solo para registro. El precio es el mismo en efectivo o tarjeta y no se cobra comisión.</i>"))
+        fila_banco = QHBoxLayout()
+        self.banco_input = QLineEdit()
+        self.banco_input.setPlaceholderText("Nombre del banco (ej. BANPRO)")
+        self.banco_input.setStyleSheet(input_style)
+        self.banco_input.returnPressed.connect(self.add_bank)
+        self.btn_add_bank = QPushButton("+ Agregar")
+        self.btn_add_bank.setStyleSheet("background-color: #2e7d32; color: white; padding: 5px 12px; border-radius: 4px; font-weight: bold;")
+        self.btn_add_bank.clicked.connect(self.add_bank)
+        fila_banco.addWidget(self.banco_input)
+        fila_banco.addWidget(self.btn_add_bank)
+        bancos_layout.addLayout(fila_banco)
+        self.bancos_list = QListWidget()
+        self.bancos_list.setStyleSheet("background: #2b2b2b; color: white; border-radius: 5px; border: 1px solid #444;")
+        self.bancos_list.setFixedHeight(130)
+        bancos_layout.addWidget(self.bancos_list)
+        self.btn_del_bank = QPushButton("- Quitar banco seleccionado")
+        self.btn_del_bank.setStyleSheet("background-color: #c62828; color: white; padding: 5px; border-radius: 4px; font-weight: bold;")
+        self.btn_del_bank.clicked.connect(self.remove_bank)
+        bancos_layout.addWidget(self.btn_del_bank)
+        bancos_group.setLayout(bancos_layout)
+        left_column.addWidget(bancos_group)
+
         horarios_group = QGroupBox("Control de Asistencia y Jornada")
         horarios_group.setStyleSheet(groupbox_style)
         hor_layout = QFormLayout()
@@ -323,7 +350,27 @@ class SettingsTab(QWidget):
             self.holidays_list.takeItem(self.holidays_list.row(item))
         self.update_calendar_highlights()
 
+    def add_bank(self):
+        nombre = " ".join(self.banco_input.text().split())
+        if not nombre:
+            return
+        existentes = [self.bancos_list.item(i).text().lower() for i in range(self.bancos_list.count())]
+        if nombre.lower() in existentes:
+            QMessageBox.information(self, "Bancos", f"'{nombre}' ya está en la lista.")
+            return
+        self.bancos_list.addItem(nombre)
+        self.banco_input.clear()
+
+    def remove_bank(self):
+        for item in self.bancos_list.selectedItems():
+            self.bancos_list.takeItem(self.bancos_list.row(item))
+
     def load_settings(self):
+        self.bancos_list.clear()
+        for banco in self.config.get("bancos", []) or []:
+            if str(banco).strip():
+                self.bancos_list.addItem(str(banco))
+
         seguridad = self.config.get("seguridad", {})
         pins = seguridad.get("pines_acceso", seguridad.get("pines", {}))
         for role, edit in self.pins_inputs.items():
@@ -415,6 +462,8 @@ class SettingsTab(QWidget):
                 "fechas": fechas
             }
         }
+
+        self.config["bancos"] = [self.bancos_list.item(i).text() for i in range(self.bancos_list.count())]
 
         if self.app_controller.save_config_to_file(self.config):
             QMessageBox.information(self, "Éxito", "Configuración actualizada correctamente.")

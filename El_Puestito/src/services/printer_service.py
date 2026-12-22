@@ -43,6 +43,7 @@ class PrinterService:
     def __init__(self, config_manager):
         self.config_manager = config_manager
         self.printer = None
+        self.last_error = None
         self._backend = None
         self._backend_cargado = False
 
@@ -58,13 +59,41 @@ class PrinterService:
         logger.info("Invalidando conexion activa con la impresora por cambio de configuracion")
         self.printer = None
 
+    def _ajustes(self):
+        """Ajustes de la impresora. Antes se leian del nivel principal de config.json, pero la
+        pantalla de Impresora los guarda dentro de 'printer_settings': por eso siempre se
+        intentaba conectar a una impresora USB fija y nunca a la elegida."""
+        config = self.config_manager.get_config() or {}
+        ajustes = dict(config)  # compatibilidad con configuraciones viejas
+        ajustes.update(config.get("printer_settings", {}) or {})
+        return ajustes
+
+    def _interfaz(self):
+        return str(self._ajustes().get("printer_interface", "WINDOWS")).upper()
+
+    def _terminar_trabajo(self):
+        """Con la impresora de Windows el ticket se envia al cerrar el trabajo de impresion."""
+        if self._interfaz() == "WINDOWS" and self.printer is not None:
+            try:
+                self.printer.close()
+            finally:
+                self.printer = None
+
     def connect(self):
-        config = self.config_manager.get_config()
-        interface_type = config.get("printer_interface", "USB")
+        config = self._ajustes()
+        interface_type = str(config.get("printer_interface", "WINDOWS")).upper()
+        self.last_error = None
         
         try:
             from escpos.printer import Usb, Network, Dummy  # carga diferida (acelera el arranque)
-            if interface_type == "USB":
+            if interface_type == "WINDOWS":
+                # Imprime con el controlador de Windows (Impresoras y escaneres): no necesita
+                # Zadig ni ningun programa extra. Se envian los mismos comandos ESC/POS en modo RAW.
+                from escpos.printer import Win32Raw
+                nombre = (config.get("windows_printer_name") or "").strip()
+                self.printer = Win32Raw(nombre)
+                self.printer.open(job_name="El Puestito")
+            elif interface_type == "USB":
                 vendor_id = int(config.get("usb_vendor_id", "0x04b8"), 16)
                 product_id = int(config.get("usb_product_id", "0x0202"), 16)
                 
@@ -80,6 +109,7 @@ class PrinterService:
             return True
         except Exception as e:
             logger.error("Fallo al conectar con impresora: %s", str(e))
+            self.last_error = str(e) or type(e).__name__
             self.printer = None
             return False
 
@@ -188,6 +218,14 @@ class PrinterService:
                 self.printer.text(self._align_line("TOTAL A PAGAR:", f"C$ {total:.2f}") + "\n")
             else:
                 self.printer.text(self._align_line("TOTAL:", f"C$ {total:.2f}") + "\n")
+                metodo = order_data.get('metodo_pago')
+                if metodo:
+                    self.printer.set(align='left', bold=False)
+                    forma = "Tarjeta" if metodo == "tarjeta" else "Efectivo"
+                    banco = order_data.get('banco')
+                    if metodo == "tarjeta" and banco:
+                        forma = f"Tarjeta - {banco}"
+                    self.printer.text(f"Pago: {forma}"[:32] + "\n")
             
             self.printer.set(align='center', bold=False)
             self.printer.text("-" * 32 + "\n")
@@ -196,9 +234,15 @@ class PrinterService:
                     self.printer.text(line.strip()[:32].center(32) + "\n")
             
             self.printer.cut()
+            self._terminar_trabajo()
             return True
         except Exception as e:
             logger.error("Fallo al imprimir ticket: %s", str(e))
+            self.last_error = str(e) or type(e).__name__
+            try:
+                self._terminar_trabajo()
+            except Exception:
+                pass
             self.printer = None
             return False
 
@@ -208,8 +252,26 @@ class PrinterService:
             
         try:
             self.printer.cashdraw(2)
+            self._terminar_trabajo()
             return True
         except Exception as e:
             logger.error("Fallo al abrir cajon: %s", str(e))
+            self.last_error = str(e) or type(e).__name__
             self.printer = None
             return False
+
+
+def impresoras_windows():
+    """Nombres de las impresoras instaladas en Windows y la predeterminada."""
+    try:
+        import win32print
+        nombres = [p[2] for p in win32print.EnumPrinters(
+            win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS)]
+        try:
+            predeterminada = win32print.GetDefaultPrinter()
+        except Exception:
+            predeterminada = ""
+        return nombres, predeterminada
+    except Exception as e:
+        logger.warning(f"No se pudieron listar las impresoras de Windows: {e}")
+        return [], ""

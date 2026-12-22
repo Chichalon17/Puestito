@@ -58,6 +58,13 @@ class ReportsTab(QWidget):
         self.report_count_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.report_count_label.setStyleSheet("font-size: 16px; color: #888888;")
         stats_layout.addWidget(self.report_count_label)
+
+        # Desglose por forma de pago (el precio es el mismo en efectivo o tarjeta)
+        self.report_pago_label = QLabel("")
+        self.report_pago_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.report_pago_label.setWordWrap(True)
+        self.report_pago_label.setStyleSheet("color: #cfcfcf; font-size: 14px; margin-top: 6px;")
+        stats_layout.addWidget(self.report_pago_label)
         top_layout.addWidget(cal_wrapper)
         top_layout.addWidget(self.stats_card)
         top_layout.setStretch(0, 0) 
@@ -133,7 +140,28 @@ class ReportsTab(QWidget):
             self.report_table.setItem(row, 0, item_nombre)
             self.report_table.setItem(row, 1, item_cantidad)
         logger.info(f"Reporte generado. Total: C${total_ventas:.2f}")
+        self.mostrar_formas_de_pago(selected_date_str)
         self.mostrar_ventas_por_mesero()
+
+    def mostrar_formas_de_pago(self, fecha):
+        try:
+            filas = self.app_controller.order_repo.get_sales_by_payment_range(fecha, fecha)
+        except Exception as e:
+            logger.error(f"Error en formas de pago: {e}")
+            filas = []
+        efectivo = sum(f["total"] for f in filas if f["metodo"] == "efectivo")
+        tarjeta = sum(f["total"] for f in filas if f["metodo"] == "tarjeta")
+        sin_reg = sum(f["total"] for f in filas if f["metodo"] not in ("efectivo", "tarjeta"))
+        partes = [f"💵 Efectivo: C$ {efectivo:,.2f}", f"💳 Tarjeta: C$ {tarjeta:,.2f}"]
+        if sin_reg:
+            partes.append(f"Sin registrar: C$ {sin_reg:,.2f}")
+        nb = lambda t: t.replace(" ", "&nbsp;")  # que cada monto no se parta en dos lineas
+        texto = " &nbsp;·&nbsp; ".join(nb(p) for p in partes)
+        bancos = [f for f in filas if f["metodo"] == "tarjeta"]
+        if bancos:
+            detalle = ", ".join(nb(f"{f['banco'] or 'Sin banco'} C$ {f['total']:,.2f}") for f in bancos)
+            texto += f"<br><span style='color:#9a9a9a; font-size:12px;'>Tarjeta por banco: {detalle}</span>"
+        self.report_pago_label.setText(texto)
 
     def _rango_meseros(self):
         dia = self.calendar.selectedDate().toPyDate()

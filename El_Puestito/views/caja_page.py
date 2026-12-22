@@ -380,15 +380,16 @@ class CajaPage(QWidget):
         mesa_key = btn_seleccionado.mesa_key
         texto_mesa = btn_seleccionado.text().replace('\n', ' ')
         
-        confirm = QMessageBox.question(
-            self, "Confirmar Cobro", 
-            f"¿Desea cerrar y cobrar la {texto_mesa}?\nTotal: {self.total_label.text()}",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
+        from widgets.payment_dialog import PaymentDialog
+        try:
+            bancos = (self.app_controller.get_config() or {}).get("bancos", [])
+        except Exception:
+            bancos = []
+        dialogo = PaymentDialog(texto_mesa, self.total_label.text(), bancos, self)
         
-        if confirm == QMessageBox.StandardButton.Yes:
+        if dialogo.exec():
             order_data = self._preparar_datos_orden(mesa_key)
-            exito = self.app_controller.cobrar_cuenta(mesa_key, order_data)
+            exito = self.app_controller.cobrar_cuenta(mesa_key, order_data, dialogo.metodo, dialogo.banco)
             
             if exito:
                 self._limpiar_tabla()

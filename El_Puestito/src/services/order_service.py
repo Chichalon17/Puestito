@@ -7,8 +7,8 @@ class OrderService:
     def create_new_order(self, orden_completa):
         return order_repo.create_new_order(orden_completa)
         
-    def complete_order(self, mesa_key):
-        return order_repo.complete_order(mesa_key)
+    def complete_order(self, mesa_key, metodo_pago="efectivo", banco=None):
+        return order_repo.complete_order(mesa_key, metodo_pago, banco)
         
     def get_active_orders_caja(self):
         return order_repo.get_active_orders_caja()

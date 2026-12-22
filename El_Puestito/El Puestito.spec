@@ -24,6 +24,9 @@ hiddenimports = [
     'firebase_admin',
     'google.auth',
     'simple_websocket',
+    # Impresion por el controlador de Windows (sin Zadig)
+    'win32print',
+    'pywintypes',
 ]
 hiddenimports += collect_submodules('engineio.async_drivers')
 hiddenimports += collect_submodules('escpos')

@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'firebase_options.dart';
 
 import './providers/cart_provider.dart';
 import './services/socket_service.dart';
@@ -15,17 +13,14 @@ import './screens/login_mesero_screen.dart';
 final GlobalKey<ScaffoldMessengerState> globalMessengerKey = GlobalKey<ScaffoldMessengerState>();
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
 
+  // La app se muestra de inmediato. Antes se esperaba a Firebase (permiso, token y
+  // suscripción) y, sin internet, la app se quedaba trabada en la pantalla de inicio.
   final pushService = PushNotificationService();
-  await pushService.initialize();
-
   runApp(MyApp(pushService: pushService));
+  pushService.initialize();
 }
 
 class MyApp extends StatelessWidget {

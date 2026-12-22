@@ -71,7 +71,12 @@ class PrinterTab(QWidget):
         settings_layout.setSpacing(15)
         
         self.combo_interface = QComboBox()
-        self.combo_interface.addItems(["USB", "WIFI", "DUMMY (Sin impresora)"])
+        self.combo_interface.addItems([
+            "WINDOWS (Impresora instalada - recomendado)",
+            "USB (Directo, requiere controlador WinUSB)",
+            "WIFI (Red)",
+            "DUMMY (Sin impresora)",
+        ])
         self.combo_interface.setStyleSheet("padding: 5px; background-color: #2b2b2b; color: white; border-radius: 4px;")
         self.combo_interface.currentTextChanged.connect(self.toggle_interface_settings)
 
@@ -90,6 +95,19 @@ class PrinterTab(QWidget):
         usb_layout.addWidget(self.combo_usb_printers, 1)
         usb_layout.addWidget(self.btn_scan)
 
+        # Impresoras instaladas en Windows (no requiere Zadig ni programas extra)
+        self.windows_widget = QWidget()
+        win_layout = QHBoxLayout(self.windows_widget)
+        win_layout.setContentsMargins(0, 0, 0, 0)
+        self.combo_windows_printers = QComboBox()
+        self.combo_windows_printers.setStyleSheet("padding: 5px; background-color: #2b2b2b; color: white; border-radius: 4px;")
+        self.combo_windows_printers.setMinimumWidth(200)
+        self.btn_scan_windows = QPushButton("Actualizar")
+        self.btn_scan_windows.setStyleSheet("background-color: #0078d7; color: white; font-weight: bold; padding: 5px 10px; border-radius: 4px;")
+        self.btn_scan_windows.clicked.connect(lambda: self.cargar_impresoras_windows())
+        win_layout.addWidget(self.combo_windows_printers, 1)
+        win_layout.addWidget(self.btn_scan_windows)
+
         self.wifi_widget = QWidget()
         wifi_layout = QHBoxLayout(self.wifi_widget)
         wifi_layout.setContentsMargins(0, 0, 0, 0)
@@ -102,6 +120,7 @@ class PrinterTab(QWidget):
         self.interface_stack.addWidget(self.usb_widget)
         self.interface_stack.addWidget(self.wifi_widget)
         self.interface_stack.addWidget(QWidget())
+        self.interface_stack.addWidget(self.windows_widget)
 
         lbl_interface = QLabel("Tipo de Conexión:")
         lbl_interface.setStyleSheet("font-weight: bold;")
@@ -189,7 +208,7 @@ class PrinterTab(QWidget):
         self.btn_save = QPushButton("Guardar Configuracion")
         self.btn_save.setFixedHeight(45)
         self.btn_save.setStyleSheet("QPushButton { background-color: #f76606; color: white; font-weight: bold; font-size: 14px; border-radius: 8px; } QPushButton:hover { background-color: #ff7b24; } QPushButton:pressed { background-color: #d65500; }")
-        self.btn_save.clicked.connect(self.save_settings)
+        self.btn_save.clicked.connect(lambda: self.save_settings())
 
         self.btn_test = QPushButton("Imprimir Prueba")
         self.btn_test.setFixedHeight(45)
@@ -238,7 +257,29 @@ class PrinterTab(QWidget):
         main_layout.addWidget(settings_group, 45)
         main_layout.addWidget(preview_group, 55)
 
+    def cargar_impresoras_windows(self, seleccionar=None):
+        from src.services.printer_service import impresoras_windows
+        actual = seleccionar if seleccionar is not None else self.combo_windows_printers.currentData()
+        self.combo_windows_printers.clear()
+        nombres, predeterminada = impresoras_windows()
+        if not nombres:
+            self.combo_windows_printers.addItem("No se encontraron impresoras instaladas", "")
+            return
+        for nombre in nombres:
+            etiqueta = f"{nombre}  (predeterminada)" if nombre == predeterminada else nombre
+            self.combo_windows_printers.addItem(etiqueta, nombre)
+        objetivo = actual or predeterminada
+        idx = self.combo_windows_printers.findData(objetivo)
+        if idx >= 0:
+            self.combo_windows_printers.setCurrentIndex(idx)
+
     def toggle_interface_settings(self, interface_type):
+        interface_type = (interface_type or "").split()[0] if interface_type else ""
+        if interface_type == "WINDOWS":
+            self.interface_stack.setCurrentIndex(3)
+            if self.combo_windows_printers.count() == 0:
+                self.cargar_impresoras_windows()
+            return
         if interface_type == "USB":
             self.interface_stack.setCurrentIndex(0)
         elif interface_type == "WIFI":
@@ -287,8 +328,13 @@ class PrinterTab(QWidget):
     def load_settings(self):
         printer_conf = self.config.get("printer_settings", {})
         
-        interface = printer_conf.get("printer_interface", "USB")
-        self.combo_interface.setCurrentText(interface)
+        interface = str(printer_conf.get("printer_interface", "WINDOWS")).upper()
+        for i in range(self.combo_interface.count()):
+            if self.combo_interface.itemText(i).split()[0] == interface:
+                self.combo_interface.setCurrentIndex(i)
+                break
+        self.cargar_impresoras_windows(printer_conf.get("windows_printer_name", ""))
+        self.toggle_interface_settings(self.combo_interface.currentText())
         
         vid = printer_conf.get("usb_vendor_id", "0x04b8")
         pid = printer_conf.get("usb_product_id", "0x0202")
@@ -382,7 +428,7 @@ class PrinterTab(QWidget):
         final_text = self._format_receipt(header, footer, is_proforma=False)
         self.preview_final.setPlainText(final_text)
 
-    def save_settings(self):
+    def save_settings(self, mostrar_mensaje=True):
         if "printer_settings" not in self.config:
             self.config["printer_settings"] = {}
             
@@ -397,6 +443,9 @@ class PrinterTab(QWidget):
                 
         elif interface == "WIFI":
             self.config["printer_settings"]["printer_ip"] = self.ip_input.text()
+
+        elif interface == "WINDOWS":
+            self.config["printer_settings"]["windows_printer_name"] = self.combo_windows_printers.currentData() or ""
             
         self.config["printer_settings"]["header"] = self.header_input.toPlainText()
         self.config["printer_settings"]["footer"] = self.footer_input.toPlainText()
@@ -412,10 +461,16 @@ class PrinterTab(QWidget):
         self.config["printer_settings"]["tip3_percent"] = self.spin_tip3.value()
         
         self.app_controller.save_config_to_file(self.config)
-        QMessageBox.information(self, "Exito", "Configuracion de impresora guardada correctamente.")
+        # Que la proxima impresion use la configuracion nueva
+        try:
+            self.app_controller.printer_service.invalidate_cache()
+        except Exception:
+            pass
+        if mostrar_mensaje:
+            QMessageBox.information(self, "Exito", "Configuracion de impresora guardada correctamente.")
 
     def print_test_ticket(self):
-        self.save_settings()
+        self.save_settings(mostrar_mensaje=False)
         
         test_order = {
             "mesa_key": "Prueba",
@@ -431,4 +486,10 @@ class PrinterTab(QWidget):
         if success:
             QMessageBox.information(self, "Exito", "El ticket de prueba se envió correctamente a la impresora.")
         else:
-            QMessageBox.warning(self, "Error", "No se pudo imprimir el ticket. Verifica la conexión física y los IDs seleccionados.")
+            motivo = getattr(self.app_controller.printer_service, "last_error", None) or "Sin detalle"
+            interfaz = self.combo_interface.currentText().split()[0]
+            consejo = ("Revisa que la impresora esté encendida, conectada y que aparezca en "
+                       "Windows → Configuración → Impresoras y escáneres." if interfaz == "WINDOWS" else
+                       "Prueba el tipo de conexión WINDOWS (impresora instalada): no requiere programas extra.")
+            QMessageBox.warning(self, "Error",
+                                f"No se pudo imprimir el ticket.\n\nMotivo: {motivo}\n\n{consejo}")

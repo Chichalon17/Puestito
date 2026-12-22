@@ -72,7 +72,9 @@ class SchemaManager:
             fecha_apertura DATETIME NOT NULL,
             fecha_cierre DATETIME,
             client_uuid TEXT UNIQUE,
-            proformas_impresas INTEGER NOT NULL DEFAULT 0
+            proformas_impresas INTEGER NOT NULL DEFAULT 0,
+            metodo_pago TEXT,
+            banco TEXT
         );
         """)
 
@@ -151,6 +153,13 @@ class SchemaManager:
             if 'pin_mesero' not in columns_emp:
                 logger.info("Migracion de esquema: Agregando pin_mesero en empleados.")
                 db_manager.execute("ALTER TABLE empleados ADD COLUMN pin_mesero TEXT;")
+
+            cursor.execute("PRAGMA table_info(ordenes)")
+            columns_ord = [info[1] for info in cursor.fetchall()]
+            if 'metodo_pago' not in columns_ord:
+                logger.info("Migracion de esquema: Agregando metodo de pago y banco en ordenes.")
+                db_manager.execute("ALTER TABLE ordenes ADD COLUMN metodo_pago TEXT;")
+                db_manager.execute("ALTER TABLE ordenes ADD COLUMN banco TEXT;")
 
             cursor.execute("PRAGMA table_info(orden_detalle)")
             columns_det = [info[1] for info in cursor.fetchall()]

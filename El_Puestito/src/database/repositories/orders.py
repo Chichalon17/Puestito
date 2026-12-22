@@ -381,11 +381,15 @@ class OrderRepository:
             conn.rollback()
             return False
 
-    def complete_order(self, mesa_key):
+    def complete_order(self, mesa_key, metodo_pago="efectivo", banco=None):
+        """Cierra la cuenta. metodo_pago: 'efectivo' o 'tarjeta' (mismo precio, sin comision);
+        banco solo se guarda como registro cuando es tarjeta."""
         orden_a_cerrar = self.get_active_orders_caja().get(mesa_key)
         if not orden_a_cerrar: return None
+        metodo_pago = "tarjeta" if str(metodo_pago).lower() == "tarjeta" else "efectivo"
+        banco = ((banco or "").strip() or None) if metodo_pago == "tarjeta" else None
         timestamp = datetime.datetime.now().isoformat()
-        db_manager.execute("UPDATE ordenes SET estado = 'cerrada', fecha_cierre = ? WHERE mesa_key = ? AND estado = 'activa';", (timestamp, mesa_key))
+        db_manager.execute("UPDATE ordenes SET estado = 'cerrada', fecha_cierre = ?, metodo_pago = ?, banco = ? WHERE mesa_key = ? AND estado = 'activa';", (timestamp, metodo_pago, banco, mesa_key))
         if '-' in mesa_key:
             try:
                 base_key = mesa_key.rsplit('-', 1)[0]
@@ -477,5 +481,21 @@ class OrderRepository:
         """, (str(start_date), str(end_date)))
         return [{"mesero": r['mesero'], "total": (r['total_centavos'] or 0) / 100.0,
                  "ordenes": r['ordenes'], "productos": r['productos']} for r in rows]
+
+    def get_sales_by_payment_range(self, start_date, end_date):
+        """Ventas cobradas por metodo de pago y banco entre dos fechas (incluidas).
+        Devuelve [{'metodo', 'banco', 'total', 'cuentas'}]."""
+        rows = db_manager.fetchall("""
+            SELECT COALESCE(o.metodo_pago, 'sin registrar') AS metodo,
+                   COALESCE(NULLIF(o.banco, ''), '') AS banco,
+                   SUM(d.cantidad * d.precio_unitario_congelado) AS total_centavos,
+                   COUNT(DISTINCT o.id_orden) AS cuentas
+            FROM ordenes o JOIN orden_detalle d ON o.id_orden = d.id_orden
+            WHERE o.estado = 'cerrada' AND d.estado_item != 'cancelado'
+              AND DATE(o.fecha_cierre) BETWEEN DATE(?) AND DATE(?)
+            GROUP BY metodo, banco ORDER BY metodo, total_centavos DESC;
+        """, (str(start_date), str(end_date)))
+        return [{"metodo": r['metodo'], "banco": r['banco'], "total": (r['total_centavos'] or 0) / 100.0,
+                 "cuentas": r['cuentas']} for r in rows]
 
 order_repo = OrderRepository()
