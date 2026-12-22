@@ -132,16 +132,30 @@ class PrinterService:
             return False
 
         from src.services.ticket_layout import construir_ticket
+        from src.services.ticket_layout import ancho_papel, margen_izquierdo
         ajustes = self._ajustes()
+        W = ancho_papel(ajustes)
+        margen = margen_izquierdo(ajustes)
         try:
             for linea in construir_ticket(order_data, ajustes, is_proforma):
                 if "barcode" in linea:
                     self._imprimir_codigo(linea["barcode"])
                     continue
                 grande = bool(linea.get("g"))
-                self.printer.set(align=linea.get("a", "left"), bold=bool(linea.get("b")),
+                texto = linea["t"]
+                align = linea.get("a", "left")
+                if margen > 0:
+                    # La alineacion se hace aqui con espacios para correr todo el ticket a la derecha
+                    ancho = W // 2 if grande else W
+                    if align == "center":
+                        texto = texto.center(ancho).rstrip()
+                    elif align == "right":
+                        texto = texto.rjust(ancho)
+                    texto = " " * (margen // 2 if grande else margen) + texto
+                    align = "left"
+                self.printer.set(align=align, bold=bool(linea.get("b")),
                                  double_width=grande, double_height=grande, normal_textsize=not grande)
-                self.printer.text(linea["t"] + "\n")
+                self.printer.text(texto + "\n")
             self.printer.set(align="left", bold=False, normal_textsize=True)
             self.printer.text("\n")
             self.printer.cut()

@@ -138,6 +138,15 @@ class PrinterTab(QWidget):
         lbl_ancho = QLabel("Ancho de papel:")
         lbl_ancho.setStyleSheet("font-weight: bold;")
         settings_layout.addRow(lbl_ancho, self.combo_ancho)
+
+        self.spin_margen = QSpinBox()
+        self.spin_margen.setRange(0, 20)
+        self.spin_margen.setSuffix(" espacios")
+        self.spin_margen.setToolTip("Si el ticket sale cortado del lado izquierdo, sube este numero hasta que se vea completo.")
+        self.spin_margen.setStyleSheet("padding: 5px; background-color: #2b2b2b; color: white; border-radius: 4px;")
+        lbl_margen = QLabel("Margen izquierdo:")
+        lbl_margen.setStyleSheet("font-weight: bold;")
+        settings_layout.addRow(lbl_margen, self.spin_margen)
         
         line = QWidget()
         line.setFixedHeight(1)
@@ -356,6 +365,10 @@ class PrinterTab(QWidget):
         self.footer_input.setText(pie(printer_conf))
         idx = self.combo_ancho.findData(48 if int(printer_conf.get("ancho_papel", 32) or 32) >= 48 else 32)
         self.combo_ancho.setCurrentIndex(max(0, idx))
+        try:
+            self.spin_margen.setValue(int(printer_conf.get("margen_izquierdo", 0) or 0))
+        except (TypeError, ValueError):
+            self.spin_margen.setValue(0)
         self.chk_proforma.setChecked(printer_conf.get("enable_proforma", True))
         
         self.chk_tip1.setChecked(printer_conf.get("tip1_enabled", True))
@@ -444,6 +457,7 @@ class PrinterTab(QWidget):
             
         self.config["printer_settings"]["header"] = self.header_input.toPlainText()
         self.config["printer_settings"]["ancho_papel"] = self.combo_ancho.currentData()
+        self.config["printer_settings"]["margen_izquierdo"] = self.spin_margen.value()
         self.config["printer_settings"]["footer"] = self.footer_input.toPlainText()
         self.config["printer_settings"]["enable_proforma"] = self.chk_proforma.isChecked()
         

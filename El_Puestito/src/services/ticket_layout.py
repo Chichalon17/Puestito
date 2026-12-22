@@ -38,6 +38,14 @@ def ancho_papel(ajustes):
         return 32
 
 
+def margen_izquierdo(ajustes):
+    """Espacios en blanco al inicio de cada renglon (0-20), para impresoras que cortan el lado izquierdo."""
+    try:
+        return max(0, min(20, int(ajustes.get("margen_izquierdo", 0) or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
 def dinero(valor):
     return f"C${float(valor or 0):,.2f}"
 
