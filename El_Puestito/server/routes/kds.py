@@ -58,6 +58,11 @@ def validar_pin():
         data = request.json
         pin = data.get('pin')
         destino = worker.PINS_WEB_MAP.get(str(pin))
+        if not destino:
+            from src.database.repositories.employees import employee_repo
+            emp, area = employee_repo.area_por_pin(str(pin or '').strip())
+            if emp and emp != "repetido" and area in ("cocina", "barra"):
+                destino = area
         if destino:
             logger.info(f"Acceso KDS web autorizado para: {destino}")
             session['kds_access'] = destino 
@@ -100,8 +105,15 @@ def _marcar_listo(worker, mesa_key, destino):
 # --- App movil de barra / cocina (usa API KEY + PIN de barra o cocina) ---
 
 def _destino_app():
+    """Area (cocina/barra) del empleado dueño del PIN personal que manda la app."""
     pin = str(request.headers.get('X-KDS-PIN', '')).strip()
-    return current_app.worker.PINS_WEB_MAP.get(pin) if pin else None
+    if not pin:
+        return None
+    from src.database.repositories.employees import employee_repo
+    emp, area = employee_repo.area_por_pin(pin)
+    if emp and emp != "repetido" and area in ("cocina", "barra"):
+        return area
+    return None
 
 
 @kds_bp.route('/api/app-kds/login', methods=['POST'])

@@ -96,6 +96,26 @@ class EmployeeRepository:
             return []
         return db_manager.fetchall("SELECT * FROM empleados WHERE TRIM(pin_mesero) = ?;", (pin,))
 
+    @staticmethod
+    def area_de_rol(rol):
+        """A que pantalla de la app entra cada puesto: 'barra', 'cocina' o 'mesero'."""
+        r = str(rol or "").lower()
+        if any(p in r for p in ("michel", "barra", "bartender", "barman", "cantin", "bebida")):
+            return "barra"
+        if any(p in r for p in ("cocin", "chef", "cociner", "parrill", "freidor")):
+            return "cocina"
+        return "mesero"
+
+    def area_por_pin(self, pin):
+        """(empleado, area) del PIN personal, o (None, None). Si el PIN esta repetido, ('repetido', None)."""
+        empleados = self.buscar_por_pin(pin)
+        if len(empleados) > 1:
+            return "repetido", None
+        if not empleados:
+            return None, None
+        emp = empleados[0]
+        return emp, self.area_de_rol(emp.get("rol"))
+
     def pin_en_uso(self, pin, excluir_id=None):
         """Nombre del otro empleado que ya usa ese PIN, o None si esta libre."""
         for emp in self.buscar_por_pin(pin):

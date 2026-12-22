@@ -160,7 +160,7 @@ class _LoginMeseroScreenState extends State<LoginMeseroScreen> {
       const SizedBox(height: 8),
       const Text('Ingresa tu PIN', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
       const SizedBox(height: 4),
-      const Text('Meseros: tu PIN personal · Cocina y barra: su PIN',
+      const Text('Escribe tu PIN personal. La app te abre tu área.',
           textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
       const SizedBox(height: 18),
       Row(

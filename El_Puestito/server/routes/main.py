@@ -158,23 +158,22 @@ def login_app():
     if not pin:
         return jsonify({"ok": False, "error": "Escribe tu PIN"}), 400
 
-    destino = current_app.worker.PINS_WEB_MAP.get(pin)
-    if destino:
-        _intentos_pin.pop(ip, None)
-        logger.info(f"App: entrada a {destino} desde {ip}")
-        return jsonify({"ok": True, "tipo": "kds", "destino": destino})
-
     from src.database.repositories.employees import employee_repo
-    empleados = employee_repo.buscar_por_pin(pin)
-    if len(empleados) > 1:
-        logger.warning(f"PIN repetido en {len(empleados)} empleados")
+    emp, area = employee_repo.area_por_pin(pin)
+    if emp == "repetido":
         return jsonify({"ok": False, "error": "Ese PIN lo tienen varios empleados. Cambialo en la PC (Empleados)."}), 409
-    if not empleados:
+    if not emp:
         _intentos_pin.setdefault(ip, []).append(ahora)
         logger.warning(f"App: PIN incorrecto desde {ip}")
         return jsonify({"ok": False, "error": "PIN incorrecto"}), 401
 
-    emp = empleados[0]
+    # Cada quien entra a su area segun su puesto (rol) en Empleados.
+    if area in ("cocina", "barra"):
+        _intentos_pin.pop(ip, None)
+        logger.info(f"App: {emp['nombre']} ({emp.get('rol')}) entro a {area} desde {ip}")
+        return jsonify({"ok": True, "tipo": "kds", "destino": area,
+                        "id": emp["id_empleado"], "nombre": emp["nombre"]})
+
     _intentos_pin.pop(ip, None)
     logger.info(f"Mesero {emp['nombre']} ({emp['id_empleado']}) inicio sesion desde {ip}")
     return jsonify({"ok": True, "tipo": "mesero", "id": emp["id_empleado"], "nombre": emp["nombre"]})

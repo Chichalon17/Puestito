@@ -67,7 +67,14 @@ class EmployeeFormDialog(QDialog):
         self.pin_mesero_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.pin_mesero_input.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,4}"), self))
         self.pin_mesero_input.textChanged.connect(self.validate_form)
+        self.pin_mesero_input.setToolTip(
+            "Con este PIN entra a la app y marca asistencia.\n"
+            "El puesto decide qué se le abre: Michelero → barra, Cocina → cocina, los demás → mesas.")
         form_layout.addRow("PIN personal:", self.pin_mesero_input)
+        ayuda_pin = QLabel("El puesto decide su área en la app: Michelero → barra · Cocina → cocina · los demás → mesas")
+        ayuda_pin.setWordWrap(True)
+        ayuda_pin.setStyleSheet("color: #9ca3af; font-size: 11px;")
+        form_layout.addRow("", ayuda_pin)
 
         layout.addLayout(form_layout)
 
