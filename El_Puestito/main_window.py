@@ -111,6 +111,7 @@ class MainWindow(QMainWindow):
         self.server_worker.ordenes_modificadas.connect(self.app_controller.ordenes_actualizadas.emit)
         self.server_worker.kds_estado_cambiado.connect(self.on_kds_externo_update)
         self.server_worker.asistencia_recibida.connect(self.app_controller.asistencia_recibida.emit)
+        self.server_worker.asistencias_sincronizadas.connect(self.app_controller.lista_empleados_actualizada.emit)
         self.app_controller.emit_to_server.connect(self.server_worker.on_internal_emit)
 
         self.thread.start()

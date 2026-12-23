@@ -135,6 +135,12 @@ class SchemaManager:
                 logger.info("Migracion de esquema: Agregando columna precio_michelada en menu_items")
                 db_manager.execute("ALTER TABLE menu_items ADD COLUMN precio_michelada INTEGER DEFAULT 0;")
 
+            cursor.execute("PRAGMA table_info(eventos_asistencia)")
+            columns_asis = [info[1] for info in cursor.fetchall()]
+            if 'sin_conexion' not in columns_asis:
+                logger.info("Migracion de esquema: Agregando sin_conexion en eventos_asistencia.")
+                db_manager.execute("ALTER TABLE eventos_asistencia ADD COLUMN sin_conexion INTEGER DEFAULT 0;")
+
             cursor.execute("PRAGMA table_info(menu_items)")
             columns_menu = [info[1] for info in cursor.fetchall()]
             if 'eliminado' not in columns_menu:

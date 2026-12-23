@@ -6,8 +6,21 @@ from logger_setup import setup_logger
 logger = setup_logger()
 
 class AttendanceRepository:
-    def add_attendance_event(self, employee_id, event_type, timestamp):
-        return db_manager.execute("INSERT INTO eventos_asistencia (id_empleado, timestamp, tipo) VALUES (?, ?, ?);", (employee_id, timestamp, event_type))
+    def add_attendance_event(self, employee_id, event_type, timestamp, sin_conexion=False):
+        return db_manager.execute(
+            "INSERT INTO eventos_asistencia (id_empleado, timestamp, tipo, sin_conexion) VALUES (?, ?, ?, ?);",
+            (employee_id, timestamp, event_type, 1 if sin_conexion else 0))
+
+    def get_last_event_before(self, employee_id, timestamp):
+        """Ultima marca del empleado antes (o en) ese momento: sirve para saber si toca entrada o salida."""
+        return db_manager.fetchone(
+            "SELECT tipo, timestamp FROM eventos_asistencia WHERE id_empleado = ? AND timestamp <= ? "
+            "ORDER BY timestamp DESC LIMIT 1;", (employee_id, timestamp))
+
+    def hay_marca_cerca(self, employee_id, desde, hasta):
+        return db_manager.fetchone(
+            "SELECT 1 AS x FROM eventos_asistencia WHERE id_empleado = ? AND timestamp BETWEEN ? AND ? LIMIT 1;",
+            (employee_id, desde, hasta)) is not None
         
     def get_attendance_history_range(self, start_date, end_date):
         return db_manager.fetchall("""
@@ -45,7 +58,8 @@ class AttendanceRepository:
     def get_events_for_today(self):
         today_str = datetime.date.today().isoformat()
         query = """
-        SELECT id_empleado, tipo, MAX(timestamp) as last_timestamp
+        SELECT id_empleado, tipo, MAX(timestamp) as last_timestamp,
+               MAX(COALESCE(sin_conexion, 0)) as sin_conexion
         FROM eventos_asistencia
         WHERE DATE(timestamp) = DATE(?)
         GROUP BY id_empleado, tipo

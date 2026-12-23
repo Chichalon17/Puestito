@@ -17,6 +17,7 @@ STATIC_DIR = os.path.join(get_base_dir(), 'server', 'static')
 
 class ServerWorker(QObject):
     asistencia_recibida = pyqtSignal(dict)
+    asistencias_sincronizadas = pyqtSignal()
     nueva_orden_recibida = pyqtSignal(dict)
     kds_estado_cambiado = pyqtSignal(str)
     ordenes_modificadas = pyqtSignal()

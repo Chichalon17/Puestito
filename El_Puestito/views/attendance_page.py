@@ -101,6 +101,11 @@ class AttendancePage(QWidget):
                     employee_states[emp_id] = {"entrada": "-", "salida": "-", "estado": "Ausente"}
 
                 event_time = datetime.datetime.fromisoformat(event['last_timestamp']).strftime("%I:%M %p")
+                try:
+                    if event['sin_conexion']:
+                        event_time += "  (sin conexión)"
+                except (KeyError, IndexError):
+                    pass
                 
                 if event['tipo'] == 'entrada':
                     employee_states[emp_id]['entrada'] = event_time

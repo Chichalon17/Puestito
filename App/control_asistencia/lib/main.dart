@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -131,7 +132,7 @@ class AttendanceScreen extends StatefulWidget {
   State<AttendanceScreen> createState() => _AttendanceScreenState();
 }
 
-class _AttendanceScreenState extends State<AttendanceScreen> {
+class _AttendanceScreenState extends State<AttendanceScreen> with WidgetsBindingObserver {
   static const String apiKey = "puestito_seguro_2025";
   
   List<Employee> _employees = [];
@@ -145,10 +146,111 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   final LocalAuthentication _auth = LocalAuthentication();
   bool _isProcessing = false;
 
+  // Marcas guardadas en el celular cuando la PC estaba apagada.
+  static const String _kPendientes = 'marcas_pendientes';
+  int _pendientes = 0;
+  bool _sincronizando = false;
+  Timer? _timerSync;
+
   @override
   void initState() {
     super.initState();
-    _loadConfiguration();
+    WidgetsBinding.instance.addObserver(this);
+    _loadConfiguration().then((_) => _enviarPendientes());
+    // Mientras la app esta abierta, reintenta cada minuto.
+    _timerSync = Timer.periodic(const Duration(minutes: 1), (_) => _enviarPendientes());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timerSync?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _enviarPendientes();
+  }
+
+  Future<List<Map<String, dynamic>>> _leerPendientes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final txt = prefs.getString(_kPendientes);
+    if (txt == null || txt.isEmpty) return [];
+    try {
+      return (jsonDecode(txt) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _guardarPendientes(List<Map<String, dynamic>> lista) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kPendientes, jsonEncode(lista));
+    if (mounted) setState(() => _pendientes = lista.length);
+  }
+
+  Future<void> _guardarMarcaSinConexion() async {
+    final lista = await _leerPendientes();
+    final ahora = DateTime.now();
+    lista.add({
+      'id': '${ahora.millisecondsSinceEpoch}',
+      'timestamp': ahora.toIso8601String().substring(0, 19),
+    });
+    await _guardarPendientes(lista);
+  }
+
+  String _hora(DateTime d) {
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    return '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour >= 12 ? 'pm' : 'am'}';
+  }
+
+  /// Envia a la PC las marcas guardadas sin conexion. Devuelve true si no quedo ninguna.
+  Future<bool> _enviarPendientes() async {
+    if (_sincronizando) return false;
+    final lista = await _leerPendientes();
+    if (mounted && _pendientes != lista.length) setState(() => _pendientes = lista.length);
+    if (lista.isEmpty) return true;
+    final serverUrl = _savedServerUrl;
+    final empId = _selectedEmployeeId;
+    if (serverUrl == null || empId == null || !_isDeviceLocked) return false;
+
+    _sincronizando = true;
+    try {
+      final deviceId = await _getDeviceId();
+      var url = serverUrl;
+      if (url.endsWith('/')) url = url.substring(0, url.length - 1);
+      final response = await http
+          .post(
+            Uri.parse('$url/registrar-pendientes'),
+            headers: _getHeaders(),
+            body: jsonEncode({
+              'employee_id': empId,
+              'deviceId': deviceId,
+              'ahora_celular': DateTime.now().toIso8601String().substring(0, 19),
+              'marcas': lista,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return false;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final listos = <String>{
+        ...((body['aceptadas'] as List?) ?? []).map((e) => e.toString()),
+        ...((body['rechazadas'] as List?) ?? []).map((e) => e.toString()),
+      };
+      final quedan = lista.where((m) => !listos.contains(m['id'].toString())).toList();
+      await _guardarPendientes(quedan);
+      final enviadas = lista.length - quedan.length;
+      if (enviadas > 0 && mounted && !_isProcessing) {
+        setState(() => _statusMessage =
+            '✅ Se enviaron $enviadas marca${enviadas == 1 ? '' : 's'} guardada${enviadas == 1 ? '' : 's'} sin conexión');
+      }
+      return quedan.isEmpty;
+    } catch (_) {
+      return false; // La PC sigue sin responder; se reintenta despues.
+    } finally {
+      _sincronizando = false;
+    }
   }
 
   Map<String, String> _getHeaders() {
@@ -306,6 +408,18 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         return;
     }
 
+    // Si habia marcas guardadas sin conexion, van primero para que el orden sea correcto.
+    final sinPendientes = await _enviarPendientes();
+    if (!sinPendientes && _isDeviceLocked) {
+      await _guardarMarcaSinConexion();
+      setState(() {
+        _statusMessage =
+            '🕒 Sin conexión con la PC. Tu marca quedó guardada a las ${_hora(DateTime.now())} y se enviará sola cuando la PC se encienda.';
+        _isProcessing = false;
+      });
+      return;
+    }
+
     try {
       final body = jsonEncode({
         'employee_id': _selectedEmployeeId,
@@ -339,9 +453,18 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         });
       }
     } catch (e) {
-      setState(() {
-        _statusMessage = '⚠ Error de red o API Key inválida.';
-      });
+      if (_isDeviceLocked) {
+        // La PC esta apagada o fuera de la red: se guarda en el celular.
+        await _guardarMarcaSinConexion();
+        setState(() {
+          _statusMessage =
+              '🕒 Sin conexión con la PC. Tu marca quedó guardada a las ${_hora(DateTime.now())} y se enviará sola cuando la PC se encienda.';
+        });
+      } else {
+        setState(() {
+          _statusMessage = '⚠ No hay conexión con la PC. La primera vez tienes que estar conectado para vincular tu nombre.';
+        });
+      }
     } finally {
       if (mounted) setState(() { _isProcessing = false; });
     }
@@ -486,6 +609,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 fontSize: 16.0,
                 color: _statusMessage.contains('Error') || _statusMessage.contains('❌')
                     ? Theme.of(context).colorScheme.error
+                    : _statusMessage.contains('🕒')
+                    ? Colors.amber
                     : (_statusMessage.contains('Éxito') || _statusMessage.contains('✅')
                         ? Colors.green.shade400
                         : Theme.of(context).colorScheme.onBackground),
@@ -493,6 +618,34 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               ),
             ),
             
+            if (_pendientes > 0) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amber.shade700),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.cloud_upload_outlined, color: Colors.amber),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '$_pendientes marca${_pendientes == 1 ? '' : 's'} guardada${_pendientes == 1 ? '' : 's'} en este celular. '
+                      'Se enviará${_pendientes == 1 ? '' : 'n'} sola${_pendientes == 1 ? '' : 's'} cuando la PC esté encendida.',
+                      style: const TextStyle(color: Colors.amber, fontSize: 13),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Enviar ahora',
+                    icon: const Icon(Icons.refresh, color: Colors.amber),
+                    onPressed: _sincronizando ? null : () => _enviarPendientes(),
+                  ),
+                ]),
+              ),
+            ],
+
             const Spacer(),
             if (_savedServerUrl != null)
               Text(
