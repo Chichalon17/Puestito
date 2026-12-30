@@ -18,6 +18,7 @@ if os.path.exists('firebase_credentials.json'):
     datas.append(('firebase_credentials.json', '.'))
 
 hiddenimports = [
+    'widgets.splash_intro',
     'engineio.async_drivers.threading',
     'usb.core',
     'usb.backend.libusb1',

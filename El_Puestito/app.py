@@ -83,8 +83,31 @@ try:
         sys.excepthook = _error_no_controlado
         icono_path = get_asset_path("logo.ico")
         app.setWindowIcon(QIcon(icono_path))
-        window = MainWindow()
-        window.show()
+        ventanas = {}
+
+        def abrir_principal():
+            try:
+                ventanas["main"] = MainWindow()
+                ventanas["main"].show()
+                ventanas["main"].raise_()
+                ventanas["main"].activateWindow()
+            finally:
+                if ventanas.get("splash"):
+                    ventanas["splash"].desvanecer()
+
+        # Animacion del logo al abrir (como en CR TECH). Si falta, abre directo.
+        try:
+            from widgets.splash_intro import SplashIntro
+            splash = SplashIntro(get_asset_path("intro"))
+            usar_intro = splash.disponible and os.environ.get("PUESTITO_SIN_INTRO") != "1"
+        except Exception:
+            usar_intro = False
+        if usar_intro:
+            ventanas["splash"] = splash
+            splash.terminado.connect(abrir_principal)
+            splash.iniciar()
+        else:
+            abrir_principal()
         codigo = app.exec()
         # Cierre inmediato: el servidor web corre en un hilo que no se puede detener
         # desde aqui y antes hacia esperar al cerrar. Los datos ya se guardaron en closeEvent.
